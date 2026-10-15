@@ -1,0 +1,1437 @@
+[
+  {
+    "productNumber": "PM-0001",
+    "sku": "PM-1250CVPP",
+    "sourceCode": "1250CVPP",
+    "sourceName": "CV - 1.25 ltr Party Pack",
+    "name": "Cv 1.25 Ltr Party Pack",
+    "invoicePrintName": "CV - 1.25 ltr Party Pack",
+    "category": "Party Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 114,
+    "priceTiers": {
+      "Dealer": 120,
+      "Parlour": 150,
+      "SchemeInclDealer": 114,
+      "SchemeInclDistributor": 100.32
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0002",
+    "sku": "PM-CASSATTA",
+    "sourceCode": "Cassatta",
+    "sourceName": "Classic Cassatta",
+    "name": "Classic Cassatta",
+    "invoicePrintName": "Classic Cassatta",
+    "category": "Cassatta",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 210,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 210,
+      "SchemeInclDistributor": 184.8
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0003",
+    "sku": "PM-CB",
+    "sourceCode": "CB",
+    "sourceName": "Chocobar",
+    "name": "Chocobar",
+    "invoicePrintName": "Chocobar",
+    "category": "Candy / Bar",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 228,
+    "priceTiers": {
+      "Dealer": 240,
+      "Parlour": 300,
+      "SchemeInclDealer": 228,
+      "SchemeInclDistributor": 200.64
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0004",
+    "sku": "PM-CH-BULK",
+    "sourceCode": "CH Bulk",
+    "sourceName": "Bulk - Choco Chips",
+    "name": "Bulk Choco Chips",
+    "invoicePrintName": "Bulk - Choco Chips",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 450,
+    "priceTiers": {
+      "Dealer": 470,
+      "SchemeInclDealer": 450,
+      "SchemeInclDistributor": 396
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0005",
+    "sku": "PM-CHOCO-CONE",
+    "sourceCode": "Choco Cone",
+    "sourceName": "Classy Cone - Choco Chips",
+    "name": "Classy Cone Choco Chips",
+    "invoicePrintName": "Classy Cone - Choco Chips",
+    "category": "Cone",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 336,
+    "priceTiers": {
+      "Dealer": 384,
+      "Parlour": 480,
+      "SchemeInclDealer": 336,
+      "SchemeInclDistributor": 295.68
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0006",
+    "sku": "PM-CHOCO-FIESTA",
+    "sourceCode": "Choco Fiesta",
+    "sourceName": "Choco Fiesta",
+    "name": "Choco Fiesta",
+    "invoicePrintName": "Choco Fiesta",
+    "category": "Ice Cream",
+    "packSize": "16 per box",
+    "unitsPerBox": 16,
+    "gstRate": 5,
+    "defaultPricePerBox": 350,
+    "priceTiers": {
+      "Dealer": 320,
+      "Parlour": 400,
+      "SchemeInclDealer": 350,
+      "SchemeInclDistributor": 308
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0007",
+    "sku": "PM-CHOCODISC",
+    "sourceCode": "ChocoDisc",
+    "sourceName": "Classy Cone - Choco Disc",
+    "name": "Classy Cone Choco Disc",
+    "invoicePrintName": "Classy Cone - Choco Disc",
+    "category": "Cone",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 468,
+    "priceTiers": {
+      "Dealer": 480,
+      "Parlour": 600,
+      "SchemeInclDealer": 468,
+      "SchemeInclDistributor": 411.84
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0008",
+    "sku": "PM-CHOCOSTICK",
+    "sourceCode": "ChocoStick",
+    "sourceName": "Choc-O-Stick",
+    "name": "Choc O Stick",
+    "invoicePrintName": "Choc-O-Stick",
+    "category": "Ice Cream",
+    "packSize": "25 per box",
+    "unitsPerBox": 25,
+    "gstRate": 5,
+    "defaultPricePerBox": 195,
+    "priceTiers": {
+      "Dealer": 200,
+      "Parlour": 250,
+      "SchemeInclDealer": 195,
+      "SchemeInclDistributor": 175.5
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0009",
+    "sku": "PM-COFFEECONE",
+    "sourceCode": "CoffeeCone",
+    "sourceName": "Classy Cone - Cold Coffee",
+    "name": "Classy Cone Cold Coffee",
+    "invoicePrintName": "Classy Cone - Cold Coffee",
+    "category": "Cone",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 390,
+    "priceTiers": {
+      "Dealer": 384,
+      "Parlour": 480,
+      "SchemeInclDealer": 390,
+      "SchemeInclDistributor": 343.2
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0010",
+    "sku": "PM-CRUNCHYBAR",
+    "sourceCode": "CrunchyBar",
+    "sourceName": "Crunchy Bar",
+    "name": "Crunchy Bar",
+    "invoicePrintName": "Crunchy Bar",
+    "category": "Candy / Bar",
+    "packSize": "16 per box",
+    "unitsPerBox": 16,
+    "gstRate": 5,
+    "defaultPricePerBox": 234,
+    "priceTiers": {
+      "Dealer": 256,
+      "Parlour": 320,
+      "SchemeInclDealer": 234,
+      "SchemeInclDistributor": 205.92
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0011",
+    "sku": "PM-CUTIECV",
+    "sourceCode": "CutieCV",
+    "sourceName": "Cutie Cone - Creamy Vanilla",
+    "name": "Cutie Cone Creamy Vanilla",
+    "invoicePrintName": "Cutie Cone - Creamy Vanilla",
+    "category": "Cone",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 176,
+    "priceTiers": {
+      "Dealer": 178,
+      "Parlour": 200,
+      "SchemeInclDealer": 176,
+      "SchemeInclDistributor": 158.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0012",
+    "sku": "PM-CUTIEND",
+    "sourceCode": "CutieND",
+    "sourceName": "Cutie Cone - Nutty Delite",
+    "name": "Cutie Cone Nutty Delite",
+    "invoicePrintName": "Cutie Cone - Nutty Delite",
+    "category": "Cone",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 176,
+    "priceTiers": {
+      "Dealer": 178,
+      "Parlour": 200,
+      "SchemeInclDealer": 176,
+      "SchemeInclDistributor": 158.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0013",
+    "sku": "PM-CV-CONE",
+    "sourceCode": "CV Cone",
+    "sourceName": "Classy Cone  - Creamy Vanilla",
+    "name": "Classy Cone Creamy Vanilla",
+    "invoicePrintName": "Classy Cone  - Creamy Vanilla",
+    "category": "Cone",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 182,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 182,
+      "SchemeInclDistributor": 160.16
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0014",
+    "sku": "PM-CV100MLCUPS",
+    "sourceCode": "CV100mlCups",
+    "sourceName": "Large Cup - Creamy Vanilla",
+    "name": "Large Cup Creamy Vanilla",
+    "invoicePrintName": "Large Cup - Creamy Vanilla",
+    "category": "Cup",
+    "packSize": "18 per box",
+    "unitsPerBox": 18,
+    "gstRate": 5,
+    "defaultPricePerBox": 141,
+    "priceTiers": {
+      "Dealer": 144,
+      "Parlour": 180,
+      "SchemeInclDealer": 141,
+      "SchemeInclDistributor": 126.9
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0015",
+    "sku": "PM-CV50MLCUPS",
+    "sourceCode": "CV50mlCups",
+    "sourceName": "Small Cup - Creamy Vanilla",
+    "name": "Small Cup Creamy Vanilla",
+    "invoicePrintName": "Small Cup - Creamy Vanilla",
+    "category": "Cup",
+    "packSize": "30 per box",
+    "unitsPerBox": 30,
+    "gstRate": 5,
+    "defaultPricePerBox": 135,
+    "priceTiers": {
+      "Dealer": 126,
+      "Parlour": 150,
+      "SchemeInclDealer": 135,
+      "SchemeInclDistributor": 121.5
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0016",
+    "sku": "PM-CVFP",
+    "sourceCode": "CVFP",
+    "sourceName": "Family Pack - Creamy Vanilla",
+    "name": "Family Pack Creamy Vanilla",
+    "invoicePrintName": "Family Pack - Creamy Vanilla",
+    "category": "Family Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 61,
+    "priceTiers": {
+      "Dealer": 64,
+      "Parlour": 80,
+      "SchemeInclDealer": 61,
+      "SchemeInclDistributor": 53.68
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0017",
+    "sku": "PM-KACHIKERICANDY",
+    "sourceCode": "KachiKeriCandy",
+    "sourceName": "Kachi Keri Candy",
+    "name": "Kachi Keri Candy",
+    "invoicePrintName": "Kachi Keri Candy",
+    "category": "Candy / Bar",
+    "packSize": "25 per box",
+    "unitsPerBox": 25,
+    "gstRate": 5,
+    "defaultPricePerBox": 110,
+    "priceTiers": {
+      "Dealer": 100,
+      "Parlour": 125,
+      "SchemeInclDealer": 110,
+      "SchemeInclDistributor": 99
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0018",
+    "sku": "PM-KD-BULK",
+    "sourceCode": "KD Bulk",
+    "sourceName": "Bulk - Kaju Draksh",
+    "name": "Bulk Kaju Draksh",
+    "invoicePrintName": "Bulk - Kaju Draksh",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 530,
+    "priceTiers": {
+      "Dealer": 550,
+      "Parlour": 850,
+      "SchemeInclDealer": 530,
+      "SchemeInclDistributor": 466.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0019",
+    "sku": "PM-KESAR-KULFI",
+    "sourceCode": "Kesar Kulfi",
+    "sourceName": "Kesar Kulfi",
+    "name": "Kesar Kulfi",
+    "invoicePrintName": "Kesar Kulfi",
+    "category": "Kulfi",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 156,
+    "priceTiers": {
+      "Dealer": 160,
+      "Parlour": 200,
+      "SchemeInclDealer": 156,
+      "SchemeInclDistributor": 140.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0020",
+    "sku": "PM-KULFISTICK",
+    "sourceCode": "KulfiStick",
+    "sourceName": "Kulfi Stick",
+    "name": "Kulfi Stick",
+    "invoicePrintName": "Kulfi Stick",
+    "category": "Kulfi",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 234,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 234,
+      "SchemeInclDistributor": 205.92
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0021",
+    "sku": "PM-LPADF",
+    "sourceCode": "LPADF",
+    "sourceName": "La Premio Am Dry Fruit",
+    "name": "La Premio Am Dry Fruit",
+    "invoicePrintName": "La Premio Am Dry Fruit",
+    "category": "Ice Cream",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 219,
+    "priceTiers": {
+      "Dealer": 40,
+      "Parlour": 50,
+      "SchemeInclDealer": 219,
+      "SchemeInclDistributor": 192.7
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0022",
+    "sku": "PM-LPCFN",
+    "sourceCode": "LPCFN",
+    "sourceName": "La Premio Choco Fruit N Nut",
+    "name": "La Premio Choco Fruit N Nut",
+    "invoicePrintName": "La Premio Choco Fruit N Nut",
+    "category": "Ice Cream",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 219,
+    "priceTiers": {
+      "Dealer": 40,
+      "Parlour": 50,
+      "SchemeInclDealer": 219,
+      "SchemeInclDistributor": 192.7
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0023",
+    "sku": "PM-LPCP",
+    "sourceCode": "LPCP",
+    "sourceName": "La Premio Cheesy Pine",
+    "name": "La Premio Cheesy Pine",
+    "invoicePrintName": "La Premio Cheesy Pine",
+    "category": "Ice Cream",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 219,
+    "priceTiers": {
+      "Dealer": 40,
+      "Parlour": 50,
+      "SchemeInclDealer": 219,
+      "SchemeInclDistributor": 192.7
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0024",
+    "sku": "PM-LPFOL",
+    "sourceCode": "LPFOL",
+    "sourceName": "La Premio Fruit Over Load",
+    "name": "La Premio Fruit Over Load",
+    "invoicePrintName": "La Premio Fruit Over Load",
+    "category": "Ice Cream",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 219,
+    "priceTiers": {
+      "Dealer": 40,
+      "Parlour": 50,
+      "SchemeInclDealer": 219,
+      "SchemeInclDistributor": 192.7
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0025",
+    "sku": "PM-LPPAAN",
+    "sourceCode": "LPPaan",
+    "sourceName": "La Premio Paan",
+    "name": "La Premio Paan",
+    "invoicePrintName": "La Premio Paan",
+    "category": "Ice Cream",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 219,
+    "priceTiers": {
+      "Dealer": 40,
+      "Parlour": 50,
+      "SchemeInclDealer": 219,
+      "SchemeInclDistributor": 192.7
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0026",
+    "sku": "PM-LPSF",
+    "sourceCode": "LPSF",
+    "sourceName": "La Premio Sugar Free Vanilla",
+    "name": "La Premio Sugar Free Vanilla",
+    "invoicePrintName": "La Premio Sugar Free Vanilla",
+    "category": "Ice Cream",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 137,
+    "priceTiers": {
+      "Dealer": 144,
+      "Parlour": 180,
+      "SchemeInclDealer": 137,
+      "SchemeInclDistributor": 120.56
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0027",
+    "sku": "PM-MANGO-BULK",
+    "sourceCode": "Mango Bulk",
+    "sourceName": "Bulk - Mango Alphonso",
+    "name": "Bulk Mango Alphonso",
+    "invoicePrintName": "Bulk - Mango Alphonso",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 470,
+    "priceTiers": {
+      "Dealer": 470,
+      "Parlour": 800,
+      "SchemeInclDealer": 470,
+      "SchemeInclDistributor": 413.6
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0028",
+    "sku": "PM-MANGODUO",
+    "sourceCode": "MangoDuo",
+    "sourceName": "Mango Duo",
+    "name": "Mango Duo",
+    "invoicePrintName": "Mango Duo",
+    "category": "Ice Cream",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 280,
+    "priceTiers": {
+      "Dealer": 320,
+      "Parlour": 400,
+      "SchemeInclDealer": 280,
+      "SchemeInclDistributor": 246.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0029",
+    "sku": "PM-MATKA",
+    "sourceCode": "Matka",
+    "sourceName": "Matka Kulfi",
+    "name": "Matka Kulfi",
+    "invoicePrintName": "Matka Kulfi",
+    "category": "Kulfi",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 504,
+    "priceTiers": {
+      "Dealer": 576,
+      "Parlour": 720,
+      "SchemeInclDealer": 504,
+      "SchemeInclDistributor": 443.52
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0030",
+    "sku": "PM-MAWAKULFI",
+    "sourceCode": "MawaKulfi",
+    "sourceName": "Mawa Kulfi",
+    "name": "Mawa Kulfi",
+    "invoicePrintName": "Mawa Kulfi",
+    "category": "Kulfi",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 156,
+    "priceTiers": {
+      "Dealer": 160,
+      "Parlour": 200,
+      "SchemeInclDealer": 156,
+      "SchemeInclDistributor": 140.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0031",
+    "sku": "PM-MIDICH",
+    "sourceCode": "MidiCH",
+    "sourceName": "Midi Cone - Choco Chips",
+    "name": "Midi Cone Choco Chips",
+    "invoicePrintName": "Midi Cone - Choco Chips",
+    "category": "Cone",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 304,
+    "priceTiers": {
+      "Dealer": 320,
+      "Parlour": 400,
+      "SchemeInclDealer": 304,
+      "SchemeInclDistributor": 267.52
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0032",
+    "sku": "PM-MIDIND",
+    "sourceCode": "MidiND",
+    "sourceName": "Midi Cone - Butterscotch",
+    "name": "Midi Cone Butterscotch",
+    "invoicePrintName": "Midi Cone - Butterscotch",
+    "category": "Cone",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 304,
+    "priceTiers": {
+      "Dealer": 320,
+      "Parlour": 400,
+      "SchemeInclDealer": 304,
+      "SchemeInclDistributor": 267.52
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0033",
+    "sku": "PM-ND-100ML-CUPS",
+    "sourceCode": "ND 100ml Cups",
+    "sourceName": "Large Cup- Nutty Delite",
+    "name": "Large Cup Nutty Delite",
+    "invoicePrintName": "Large Cup- Nutty Delite",
+    "category": "Cup",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 263,
+    "priceTiers": {
+      "Dealer": 288,
+      "Parlour": 360,
+      "SchemeInclDealer": 263,
+      "SchemeInclDistributor": 231.44
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0034",
+    "sku": "PM-ND-BULK",
+    "sourceCode": "ND Bulk",
+    "sourceName": "Bulk - Nutty Delite",
+    "name": "Bulk Nutty Delite",
+    "invoicePrintName": "Bulk - Nutty Delite",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 420,
+    "priceTiers": {
+      "Dealer": 420,
+      "Parlour": 600,
+      "SchemeInclDealer": 420,
+      "SchemeInclDistributor": 369.6
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0035",
+    "sku": "PM-ND-FP",
+    "sourceCode": "ND FP",
+    "sourceName": "Family Pack - Nutty Delite",
+    "name": "Family Pack Nutty Delite",
+    "invoicePrintName": "Family Pack - Nutty Delite",
+    "category": "Family Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 68,
+    "priceTiers": {
+      "Dealer": 72,
+      "Parlour": 90,
+      "SchemeInclDealer": 68,
+      "SchemeInclDistributor": 59.84
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0036",
+    "sku": "PM-ND-PP",
+    "sourceCode": "ND PP",
+    "sourceName": "Party Pack - Nutty Delite",
+    "name": "Party Pack Nutty Delite",
+    "invoicePrintName": "Party Pack - Nutty Delite",
+    "category": "Party Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 129,
+    "priceTiers": {
+      "Dealer": 136,
+      "Parlour": 170,
+      "SchemeInclDealer": 129,
+      "SchemeInclDistributor": 113.52
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0037",
+    "sku": "PM-NUTTY-CONE",
+    "sourceCode": "Nutty Cone",
+    "sourceName": "Classy Cone - Nutty Delite",
+    "name": "Classy Cone Nutty Delite",
+    "invoicePrintName": "Classy Cone - Nutty Delite",
+    "category": "Cone",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 263,
+    "priceTiers": {
+      "Dealer": 288,
+      "Parlour": 360,
+      "SchemeInclDealer": 263,
+      "SchemeInclDistributor": 231.44
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0038",
+    "sku": "PM-ORANGE-CANDY",
+    "sourceCode": "Orange Candy",
+    "sourceName": "Orange Candy",
+    "name": "Orange Candy",
+    "invoicePrintName": "Orange Candy",
+    "category": "Candy / Bar",
+    "packSize": "25 per box",
+    "unitsPerBox": 25,
+    "gstRate": 5,
+    "defaultPricePerBox": 110,
+    "priceTiers": {
+      "Dealer": 100,
+      "Parlour": 125,
+      "SchemeInclDealer": 110,
+      "SchemeInclDistributor": 99
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0039",
+    "sku": "PM-PASTRY",
+    "sourceCode": "Pastry",
+    "sourceName": "Chocolate Pastry",
+    "name": "Chocolate Pastry",
+    "invoicePrintName": "Chocolate Pastry",
+    "category": "Ice Cream",
+    "packSize": "8 per box",
+    "unitsPerBox": 8,
+    "gstRate": 5,
+    "defaultPricePerBox": 280,
+    "priceTiers": {
+      "Dealer": 256,
+      "Parlour": 320,
+      "SchemeInclDealer": 280,
+      "SchemeInclDistributor": 246.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0040",
+    "sku": "PM-PP-100ML-CUPS",
+    "sourceCode": "PP 100ml Cups",
+    "sourceName": "Large Cup- Pl Pistha",
+    "name": "Large Cup Pl Pistha",
+    "invoicePrintName": "Large Cup- Pl Pistha",
+    "category": "Cup",
+    "packSize": "18 per box",
+    "unitsPerBox": 18,
+    "gstRate": 5,
+    "defaultPricePerBox": 141,
+    "priceTiers": {
+      "Dealer": 144,
+      "Parlour": 180,
+      "SchemeInclDealer": 141,
+      "SchemeInclDistributor": 126.9
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0041",
+    "sku": "PM-PP-BULK",
+    "sourceCode": "PP Bulk",
+    "sourceName": "Bulk - Pl Pistha",
+    "name": "Bulk Pl Pistha",
+    "invoicePrintName": "Bulk - Pl Pistha",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 280,
+    "priceTiers": {
+      "Dealer": 280,
+      "Parlour": 450,
+      "SchemeInclDealer": 280,
+      "SchemeInclDistributor": 246.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0042",
+    "sku": "PM-PP-FP",
+    "sourceCode": "PP FP",
+    "sourceName": "Family Pack - Pl Pistha",
+    "name": "Family Pack Pl Pistha",
+    "invoicePrintName": "Family Pack - Pl Pistha",
+    "category": "Family Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 61,
+    "priceTiers": {
+      "Dealer": 64,
+      "Parlour": 80,
+      "SchemeInclDealer": 61,
+      "SchemeInclDistributor": 53.68
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0043",
+    "sku": "PM-PP-PP",
+    "sourceCode": "PP PP",
+    "sourceName": "Party Pack - Pl Pistha",
+    "name": "Party Pack Pl Pistha",
+    "invoicePrintName": "Party Pack - Pl Pistha",
+    "category": "Party Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 106,
+    "priceTiers": {
+      "Dealer": 112,
+      "Parlour": 140,
+      "SchemeInclDealer": 106,
+      "SchemeInclDistributor": 93.28
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0044",
+    "sku": "PM-RASILA-AAM",
+    "sourceCode": "Rasila Aam",
+    "sourceName": "Rasila Aam",
+    "name": "Rasila Aam",
+    "invoicePrintName": "Rasila Aam",
+    "category": "Ice Cream",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 304,
+    "priceTiers": {
+      "Dealer": 320,
+      "Parlour": 400,
+      "SchemeInclDealer": 304,
+      "SchemeInclDistributor": 267.52
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0045",
+    "sku": "PM-RASPBERRYDUO",
+    "sourceCode": "RaspberryDuo",
+    "sourceName": "Raspberry Duo",
+    "name": "Raspberry Duo",
+    "invoicePrintName": "Raspberry Duo",
+    "category": "Ice Cream",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 260,
+    "priceTiers": {
+      "Dealer": 320,
+      "Parlour": 400,
+      "SchemeInclDealer": 260,
+      "SchemeInclDistributor": 228.8
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0046",
+    "sku": "PM-ROSEKULFI",
+    "sourceCode": "RoseKulfi",
+    "sourceName": "Rose Kulfi",
+    "name": "Rose Kulfi",
+    "invoicePrintName": "Rose Kulfi",
+    "category": "Kulfi",
+    "packSize": "20 per box",
+    "unitsPerBox": 20,
+    "gstRate": 5,
+    "defaultPricePerBox": 156,
+    "priceTiers": {
+      "Dealer": 160,
+      "Parlour": 200,
+      "SchemeInclDealer": 156,
+      "SchemeInclDistributor": 140.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0047",
+    "sku": "PM-RS-BC",
+    "sourceCode": "RS - BC",
+    "sourceName": "Rippling - Black Currant",
+    "name": "Rippling Black Currant",
+    "invoicePrintName": "Rippling - Black Currant",
+    "category": "Ice Cream",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 192,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 192,
+      "SchemeInclDistributor": 168.96
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0048",
+    "sku": "PM-RS-CH",
+    "sourceCode": "RS - CH",
+    "sourceName": "Rippling - Chocolate",
+    "name": "Rippling Chocolate",
+    "invoicePrintName": "Rippling - Chocolate",
+    "category": "Ice Cream",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 192,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 192,
+      "SchemeInclDistributor": 168.96
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0049",
+    "sku": "PM-RVBULK",
+    "sourceCode": "RVBulk",
+    "sourceName": "Bulk - Royale Vanilla",
+    "name": "Bulk Royale Vanilla",
+    "invoicePrintName": "Bulk - Royale Vanilla",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 280,
+    "priceTiers": {
+      "Dealer": 280,
+      "Parlour": 450,
+      "SchemeInclDealer": 280,
+      "SchemeInclDistributor": 246.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0050",
+    "sku": "PM-SANDWICH",
+    "sourceCode": "Sandwich",
+    "sourceName": "Sandwich",
+    "name": "Sandwich",
+    "invoicePrintName": "Sandwich",
+    "category": "Ice Cream",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 312,
+    "priceTiers": {
+      "Dealer": 288,
+      "Parlour": 480,
+      "SchemeInclDealer": 312,
+      "SchemeInclDistributor": 274.56
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0051",
+    "sku": "PM-SB-BULK",
+    "sourceCode": "SB Bulk",
+    "sourceName": "Bulk - Strawberry",
+    "name": "Bulk Strawberry",
+    "invoicePrintName": "Bulk - Strawberry",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 280,
+    "priceTiers": {
+      "Dealer": 280,
+      "Parlour": 450,
+      "SchemeInclDealer": 280,
+      "SchemeInclDistributor": 246.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0052",
+    "sku": "PM-SB-CONE",
+    "sourceCode": "SB Cone",
+    "sourceName": "Classy Cone - Strawberry",
+    "name": "Classy Cone Strawberry",
+    "invoicePrintName": "Classy Cone - Strawberry",
+    "category": "Cone",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 182,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 182,
+      "SchemeInclDistributor": 160.16
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0053",
+    "sku": "PM-SB-FP",
+    "sourceCode": "SB FP",
+    "sourceName": "Family Pack - Strawberry",
+    "name": "Family Pack Strawberry",
+    "invoicePrintName": "Family Pack - Strawberry",
+    "category": "Family Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 61,
+    "priceTiers": {
+      "Dealer": 64,
+      "Parlour": 80,
+      "SchemeInclDealer": 61,
+      "SchemeInclDistributor": 53.68
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0054",
+    "sku": "PM-SB-PP",
+    "sourceCode": "SB PP",
+    "sourceName": "Party Pack - Strawberry",
+    "name": "Party Pack Strawberry",
+    "invoicePrintName": "Party Pack - Strawberry",
+    "category": "Party Pack",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 106,
+    "priceTiers": {
+      "Dealer": 112,
+      "Parlour": 140,
+      "SchemeInclDealer": 106,
+      "SchemeInclDistributor": 93.28
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0055",
+    "sku": "PM-SCHEMEAR",
+    "sourceCode": "SchemeAR",
+    "sourceName": "Family Treat - Almond Roast",
+    "name": "Family Treat Almond Roast",
+    "invoicePrintName": "Family Treat - Almond Roast",
+    "category": "Family Pack",
+    "packSize": "2 per box",
+    "unitsPerBox": 2,
+    "gstRate": 5,
+    "defaultPricePerBox": 243,
+    "priceTiers": {
+      "Dealer": 224,
+      "Parlour": 280,
+      "SchemeInclDealer": 243,
+      "SchemeInclDistributor": 213.8
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0056",
+    "sku": "PM-SCHEMEBC",
+    "sourceCode": "SchemeBC",
+    "sourceName": "SchemePack - Black Currant",
+    "name": "Schemepack Black Currant",
+    "invoicePrintName": "SchemePack - Black Currant",
+    "category": "Ice Cream",
+    "packSize": "2 per box",
+    "unitsPerBox": 2,
+    "gstRate": 5,
+    "defaultPricePerBox": 213,
+    "priceTiers": {
+      "Dealer": 208,
+      "Parlour": 260,
+      "SchemeInclDealer": 213,
+      "SchemeInclDistributor": 187.4
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0057",
+    "sku": "PM-SCHEMECFB",
+    "sourceCode": "SchemeCFB",
+    "sourceName": "Family Treat - Choco Fudge Brownie",
+    "name": "Family Treat Choco Fudge Brownie",
+    "invoicePrintName": "Family Treat - Choco Fudge Brownie",
+    "category": "Family Pack",
+    "packSize": "2 per box",
+    "unitsPerBox": 2,
+    "gstRate": 5,
+    "defaultPricePerBox": 243.2,
+    "priceTiers": {
+      "Dealer": 224,
+      "Parlour": 280,
+      "SchemeInclDealer": 243.2,
+      "SchemeInclDistributor": 213.8
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0058",
+    "sku": "PM-SCHEMEKD",
+    "sourceCode": "SchemeKD",
+    "sourceName": "SchemePack - Kaju Draksh",
+    "name": "Schemepack Kaju Draksh",
+    "invoicePrintName": "SchemePack - Kaju Draksh",
+    "category": "Ice Cream",
+    "packSize": "2 per box",
+    "unitsPerBox": 2,
+    "gstRate": 5,
+    "defaultPricePerBox": 228,
+    "priceTiers": {
+      "Dealer": 208,
+      "Parlour": 280,
+      "SchemeInclDealer": 228,
+      "SchemeInclDistributor": 200.6
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0059",
+    "sku": "PM-SCHEMERB",
+    "sourceCode": "SchemeRB",
+    "sourceName": "Family Treat - Rajbhog",
+    "name": "Family Treat Rajbhog",
+    "invoicePrintName": "Family Treat - Rajbhog",
+    "category": "Family Pack",
+    "packSize": "2 per box",
+    "unitsPerBox": 2,
+    "gstRate": 5,
+    "defaultPricePerBox": 243,
+    "priceTiers": {
+      "Dealer": 224,
+      "Parlour": 280,
+      "SchemeInclDealer": 243,
+      "SchemeInclDistributor": 213.8
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0060",
+    "sku": "PM-SCHEMETF",
+    "sourceCode": "SchemeTF",
+    "sourceName": "Scheme Tutty Fruity",
+    "name": "Scheme Tutty Fruity",
+    "invoicePrintName": "Scheme Tutty Fruity",
+    "category": "Ice Cream",
+    "packSize": "2 per box",
+    "unitsPerBox": 2,
+    "gstRate": 5,
+    "defaultPricePerBox": 198,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 198,
+      "SchemeInclDistributor": 174.2
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0061",
+    "sku": "PM-SG-100ML-CUPS",
+    "sourceCode": "SG 100ml Cups",
+    "sourceName": "Large Cup - Shahi Gulaab",
+    "name": "Large Cup Shahi Gulaab",
+    "invoicePrintName": "Large Cup - Shahi Gulaab",
+    "category": "Cup",
+    "packSize": "18 per box",
+    "unitsPerBox": 18,
+    "gstRate": 5,
+    "defaultPricePerBox": 141,
+    "priceTiers": {
+      "Dealer": 144,
+      "Parlour": 180,
+      "SchemeInclDealer": 141,
+      "SchemeInclDistributor": 126.9
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0062",
+    "sku": "PM-SG-50ML-CUPS",
+    "sourceCode": "SG 50ml Cups",
+    "sourceName": "Small Cup Shahi Gulaab",
+    "name": "Small Cup Shahi Gulaab",
+    "invoicePrintName": "Small Cup Shahi Gulaab",
+    "category": "Cup",
+    "packSize": "30 per box",
+    "unitsPerBox": 30,
+    "gstRate": 5,
+    "defaultPricePerBox": 135,
+    "priceTiers": {
+      "Dealer": 126,
+      "Parlour": 150,
+      "SchemeInclDealer": 135,
+      "SchemeInclDistributor": 121.5
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0063",
+    "sku": "PM-SUNDAE-MASTI",
+    "sourceCode": "Sundae Masti",
+    "sourceName": "Sundae Masti",
+    "name": "Sundae Masti",
+    "invoicePrintName": "Sundae Masti",
+    "category": "Ice Cream",
+    "packSize": "6 per box",
+    "unitsPerBox": 6,
+    "gstRate": 5,
+    "defaultPricePerBox": 210,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 240,
+      "SchemeInclDealer": 210,
+      "SchemeInclDistributor": 184.8
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0064",
+    "sku": "PM-TF-BULK",
+    "sourceCode": "TF Bulk",
+    "sourceName": "Bulk - Tutty Fruity",
+    "name": "Bulk Tutty Fruity",
+    "invoicePrintName": "Bulk - Tutty Fruity",
+    "category": "Ice Cream",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 420,
+    "priceTiers": {
+      "Dealer": 420,
+      "Parlour": 600,
+      "SchemeInclDealer": 420,
+      "SchemeInclDistributor": 369.6
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0065",
+    "sku": "PM-TOFFEECONE",
+    "sourceCode": "ToffeeCone",
+    "sourceName": "Classy Cone - Caramel Toffee",
+    "name": "Classy Cone Caramel Toffee",
+    "invoicePrintName": "Classy Cone - Caramel Toffee",
+    "category": "Cone",
+    "packSize": "12 per box",
+    "unitsPerBox": 12,
+    "gstRate": 5,
+    "defaultPricePerBox": 336,
+    "priceTiers": {
+      "Dealer": 384,
+      "Parlour": 480,
+      "SchemeInclDealer": 336,
+      "SchemeInclDistributor": 295.68
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0066",
+    "sku": "PM-TUB-ADF",
+    "sourceCode": "Tub ADF",
+    "sourceName": "Tub - American Dry Fruit",
+    "name": "Tub American Dry Fruit",
+    "invoicePrintName": "Tub - American Dry Fruit",
+    "category": "Tub",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 198,
+    "priceTiers": {
+      "Dealer": 208,
+      "Parlour": 260,
+      "SchemeInclDealer": 198,
+      "SchemeInclDistributor": 174.2
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0067",
+    "sku": "PM-TUB-CFN",
+    "sourceCode": "Tub CFN",
+    "sourceName": "Tub - Choco Fruit N Nut",
+    "name": "Tub Choco Fruit N Nut",
+    "invoicePrintName": "Tub - Choco Fruit N Nut",
+    "category": "Tub",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 198,
+    "priceTiers": {
+      "Dealer": 208,
+      "Parlour": 260,
+      "SchemeInclDealer": 198,
+      "SchemeInclDistributor": 174.2
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0068",
+    "sku": "PM-TUB-PAAN",
+    "sourceCode": "Tub Paan",
+    "sourceName": "Tub - Masala Paan",
+    "name": "Tub Masala Paan",
+    "invoicePrintName": "Tub - Masala Paan",
+    "category": "Tub",
+    "packSize": "1 per box",
+    "unitsPerBox": 1,
+    "gstRate": 5,
+    "defaultPricePerBox": 228,
+    "priceTiers": {
+      "Dealer": 192,
+      "Parlour": 300,
+      "SchemeInclDealer": 228,
+      "SchemeInclDistributor": 200.64
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0069",
+    "sku": "PM-WBADF",
+    "sourceCode": "WBADF",
+    "sourceName": "WunderBar - American DryFruit",
+    "name": "Wunderbar American Dryfruit",
+    "invoicePrintName": "WunderBar - American DryFruit",
+    "category": "Candy / Bar",
+    "packSize": "8 per box",
+    "unitsPerBox": 8,
+    "gstRate": 5,
+    "defaultPricePerBox": 392,
+    "priceTiers": {
+      "Parlour": 560,
+      "SchemeInclDealer": 392,
+      "SchemeInclDistributor": 344.96
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0070",
+    "sku": "PM-WBCFB",
+    "sourceCode": "WBCFB",
+    "sourceName": "WunderBar - Choco Fudge Brownie",
+    "name": "Wunderbar Choco Fudge Brownie",
+    "invoicePrintName": "WunderBar - Choco Fudge Brownie",
+    "category": "Candy / Bar",
+    "packSize": "8 per box",
+    "unitsPerBox": 8,
+    "gstRate": 5,
+    "defaultPricePerBox": 392,
+    "priceTiers": {
+      "Parlour": 560,
+      "SchemeInclDealer": 392,
+      "SchemeInclDistributor": 344.96
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0071",
+    "sku": "PM-WBCM",
+    "sourceCode": "WBCM",
+    "sourceName": "WunderBar - Choco Mania",
+    "name": "Wunderbar Choco Mania",
+    "invoicePrintName": "WunderBar - Choco Mania",
+    "category": "Candy / Bar",
+    "packSize": "8 per box",
+    "unitsPerBox": 8,
+    "gstRate": 5,
+    "defaultPricePerBox": 392,
+    "priceTiers": {
+      "Parlour": 560,
+      "SchemeInclDealer": 392,
+      "SchemeInclDistributor": 344.96
+    },
+    "isActive": true
+  },
+  {
+    "productNumber": "PM-0072",
+    "sku": "PM-WBCNC",
+    "sourceCode": "WBCnC",
+    "sourceName": "WunderBar - Cookies N Cream",
+    "name": "Wunderbar Cookies N Cream",
+    "invoicePrintName": "WunderBar - Cookies N Cream",
+    "category": "Candy / Bar",
+    "packSize": "8 per box",
+    "unitsPerBox": 8,
+    "gstRate": 5,
+    "defaultPricePerBox": 392,
+    "priceTiers": {
+      "Parlour": 560,
+      "SchemeInclDealer": 392,
+      "SchemeInclDistributor": 344.96
+    },
+    "isActive": true
+  }
+]

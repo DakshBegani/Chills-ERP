@@ -1,0 +1,540 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleCode {
+  ADMIN_OWNER
+  OFFICE_STAFF
+  SALES_DELIVERY
+  DISPATCH_MANAGER
+  ACCOUNTANT
+  VIEWER
+}
+
+enum CustomerCategory {
+  RETAILER
+  DISTRIBUTOR
+  DEALER
+  OTHER
+}
+
+enum ProductCategory {
+  CONE
+  CUP
+  FAMILY_PACK
+  CANDY
+  TUB
+  KULFI
+  BAR
+  OTHER
+}
+
+enum OrderStatus {
+  DRAFT
+  CONFIRMED
+  READY_FOR_DISPATCH
+  DISPATCHED
+  DELIVERED
+  BILLED
+  CANCELLED
+}
+
+enum DispatchStatus {
+  PENDING
+  LOADED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  PARTIALLY_DELIVERED
+  RETURNED
+}
+
+enum InvoicePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CHEQUE
+  OTHER
+}
+
+enum LedgerEntryType {
+  OPENING
+  INVOICE
+  PAYMENT
+  RETURN
+  CREDIT_NOTE
+  ADJUSTMENT
+}
+
+enum ReturnReason {
+  RETURN
+  DAMAGE
+  MELTAGE
+  WRONG_ITEM
+  OTHER
+}
+
+enum StockTransactionType {
+  OPENING
+  INWARD
+  SALE
+  RETURN
+  ADJUSTMENT
+}
+
+enum ReferenceType {
+  INVOICE
+  RETURN
+  MANUAL
+  ORDER
+  DISPATCH
+}
+
+enum SchemeType {
+  FREE_ITEM
+  PRODUCT_DISCOUNT
+  MONTHLY_SCHEME
+  SEASONAL_OFFER
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  code        RoleCode @unique
+  name        String
+  description String?
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("roles")
+}
+
+model User {
+  id                String             @id @default(cuid())
+  name              String
+  email             String             @unique
+  phone             String?
+  passwordHash      String
+  roleId            String
+  role              Role               @relation(fields: [roleId], references: [id])
+  isActive          Boolean            @default(true)
+  createdOrders     Order[]            @relation("OrderCreator")
+  assignedOrders    Order[]            @relation("OrderDeliveryPerson")
+  createdInvoices   Invoice[]          @relation("InvoiceCreator")
+  collectedPayments Payment[]          @relation("PaymentCollector")
+  createdReturns    ReturnRecord[]     @relation("ReturnCreator")
+  stockTransactions StockTransaction[] @relation("StockCreator")
+  auditLogs         AuditLog[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  dispatches        Dispatch[]
+
+  @@index([roleId])
+  @@map("users")
+}
+
+model Party {
+  id              String             @id @default(cuid())
+  partyNumber     String             @unique
+  name            String
+  contactPerson   String?
+  phone           String
+  whatsapp        String?
+  billingAddress  String
+  deliveryAddress String?
+  gstNumber       String?
+  category        CustomerCategory
+  beatCode        String?
+  routeId         String?
+  route           Route?             @relation(fields: [routeId], references: [id])
+  creditLimit     Decimal            @db.Decimal(12, 2)
+  openingBalance  Decimal            @default(0) @db.Decimal(12, 2)
+  isActive        Boolean            @default(true)
+  priceLists      PriceList[]
+  orders          Order[]
+  invoices        Invoice[]
+  payments        Payment[]
+  ledgerEntries   PartyLedgerEntry[]
+  returns         ReturnRecord[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([category])
+  @@index([routeId])
+  @@map("parties")
+}
+
+model Product {
+  id                    String             @id @default(cuid())
+  productNumber         String             @unique
+  name                  String
+  invoicePrintName      String
+  internalCodeName      String?
+  sku                   String             @unique
+  category              ProductCategory
+  packSize              String
+  unitsPerBox           Int
+  mrp                   Decimal            @db.Decimal(12, 2)
+  defaultPricePerBox    Decimal            @db.Decimal(12, 2)
+  hsnCode               String?
+  gstRate               Decimal            @db.Decimal(5, 2)
+  specialSchemeEligible Boolean            @default(false)
+  isActive              Boolean            @default(true)
+  priceLists            PriceList[]
+  orderItems            OrderItem[]
+  invoiceItems          InvoiceItem[]
+  returns               ReturnRecord[]
+  stockTransactions     StockTransaction[]
+  schemeBuyRules        Scheme[]           @relation("SchemeBuyProduct")
+  schemeFreeItems       Scheme[]           @relation("SchemeFreeProduct")
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  @@index([category])
+  @@map("products")
+}
+
+model PriceList {
+  id               String            @id @default(cuid())
+  productId        String
+  product          Product           @relation(fields: [productId], references: [id])
+  customerCategory CustomerCategory?
+  partyId          String?
+  party            Party?            @relation(fields: [partyId], references: [id])
+  pricePerBox      Decimal           @db.Decimal(12, 2)
+  effectiveFrom    DateTime
+  effectiveTo      DateTime?
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([productId, partyId, customerCategory, effectiveFrom, effectiveTo, isActive])
+  @@map("price_lists")
+}
+
+model Order {
+  id                       String         @id @default(cuid())
+  orderNumber              String         @unique
+  partyId                  String
+  party                    Party          @relation(fields: [partyId], references: [id])
+  orderDate                DateTime       @default(now())
+  createdByUserId          String
+  createdBy                User           @relation("OrderCreator", fields: [createdByUserId], references: [id])
+  assignedRouteId          String?
+  assignedRoute            Route?         @relation(fields: [assignedRouteId], references: [id])
+  assignedVehicleId        String?
+  assignedVehicle          Vehicle?       @relation(fields: [assignedVehicleId], references: [id])
+  assignedDeliveryPersonId String?
+  assignedDeliveryPerson   User?          @relation("OrderDeliveryPerson", fields: [assignedDeliveryPersonId], references: [id])
+  status                   OrderStatus    @default(DRAFT)
+  notes                    String?
+  subtotalAmount           Decimal        @default(0) @db.Decimal(12, 2)
+  gstAmount                Decimal        @default(0) @db.Decimal(12, 2)
+  discountAmount           Decimal        @default(0) @db.Decimal(12, 2)
+  totalAmount              Decimal        @default(0) @db.Decimal(12, 2)
+  items                    OrderItem[]
+  dispatchItems            DispatchItem[]
+  invoices                 Invoice[]
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  @@index([partyId, orderDate])
+  @@index([assignedDeliveryPersonId, status])
+  @@index([status, createdAt])
+  @@index([assignedVehicleId, status, createdAt])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                      String   @id @default(cuid())
+  orderId                 String
+  order                   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId               String
+  product                 Product  @relation(fields: [productId], references: [id])
+  orderedQuantityBoxes    Int      @default(0)
+  deliveredQuantityBoxes  Int      @default(0)
+  returnedQuantityBoxes   Int      @default(0)
+  rate                    Decimal  @db.Decimal(12, 2)
+  gstRate                 Decimal  @db.Decimal(5, 2)
+  discountRate            Decimal  @default(0) @db.Decimal(5, 2)
+  lineTotal               Decimal  @db.Decimal(12, 2)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model Dispatch {
+  id               String         @id @default(cuid())
+  dispatchNumber   String         @unique
+  dispatchDate     DateTime       @default(now())
+  routeId          String
+  route            Route          @relation(fields: [routeId], references: [id])
+  vehicleId        String
+  vehicle          Vehicle        @relation(fields: [vehicleId], references: [id])
+  deliveryPersonId String
+  deliveryPerson   User           @relation(fields: [deliveryPersonId], references: [id])
+  status           DispatchStatus @default(PENDING)
+  notes            String?
+  items            DispatchItem[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([dispatchDate, status])
+  @@index([routeId, vehicleId, deliveryPersonId])
+  @@map("dispatches")
+}
+
+model DispatchItem {
+  id         String         @id @default(cuid())
+  dispatchId String
+  dispatch   Dispatch       @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+  orderId    String
+  order      Order          @relation(fields: [orderId], references: [id])
+  status     DispatchStatus @default(PENDING)
+  sequence   Int?
+  notes      String?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([dispatchId, orderId])
+  @@index([orderId])
+  @@map("dispatch_items")
+}
+
+model Vehicle {
+  id            String     @id @default(cuid())
+  vehicleNumber String     @unique
+  driverName    String?
+  driverPhone   String?
+  isActive      Boolean    @default(true)
+  orders        Order[]
+  dispatches    Dispatch[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@map("vehicles")
+}
+
+model Route {
+  id         String     @id @default(cuid())
+  code       String     @unique
+  name       String
+  cityArea   String
+  isActive   Boolean    @default(true)
+  parties    Party[]
+  orders     Order[]
+  dispatches Dispatch[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@map("routes")
+}
+
+model Invoice {
+  id                String               @id @default(cuid())
+  invoiceNumber     String               @unique
+  invoiceDate       DateTime             @default(now())
+  partyId           String
+  party             Party                @relation(fields: [partyId], references: [id])
+  orderId           String?
+  order             Order?               @relation(fields: [orderId], references: [id])
+  customerName      String
+  billingAddress    String
+  gstNumber         String?
+  subtotalAmount    Decimal              @db.Decimal(12, 2)
+  gstAmount         Decimal              @db.Decimal(12, 2)
+  discountAmount    Decimal              @default(0) @db.Decimal(12, 2)
+  totalAmount       Decimal              @db.Decimal(12, 2)
+  paidAmount        Decimal              @default(0) @db.Decimal(12, 2)
+  balanceAmount     Decimal              @db.Decimal(12, 2)
+  paymentStatus     InvoicePaymentStatus @default(UNPAID)
+  createdByUserId   String
+  createdBy         User                 @relation("InvoiceCreator", fields: [createdByUserId], references: [id])
+  items             InvoiceItem[]
+  payments          Payment[]
+  ledgerEntries     PartyLedgerEntry[]
+  returns           ReturnRecord[]
+  stockTransactions StockTransaction[]
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([partyId, invoiceDate])
+  @@index([paymentStatus])
+  @@index([invoiceDate])
+  @@index([orderId])
+  @@index([paymentStatus, invoiceDate])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id             String   @id @default(cuid())
+  invoiceId      String
+  invoice        Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id])
+  quantityBoxes  Int      @default(0)
+  rate           Decimal  @db.Decimal(12, 2)
+  gstRate        Decimal  @db.Decimal(5, 2)
+  discountRate   Decimal  @default(0) @db.Decimal(5, 2)
+  taxableValue   Decimal  @db.Decimal(12, 2)
+  gstAmount      Decimal  @db.Decimal(12, 2)
+  lineTotal      Decimal  @db.Decimal(12, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([invoiceId])
+  @@index([productId])
+  @@map("invoice_items")
+}
+
+model Payment {
+  id                String             @id @default(cuid())
+  partyId           String
+  party             Party              @relation(fields: [partyId], references: [id])
+  invoiceId         String?
+  invoice           Invoice?           @relation(fields: [invoiceId], references: [id])
+  paymentDate       DateTime           @default(now())
+  amount            Decimal            @db.Decimal(12, 2)
+  paymentMode       PaymentMode
+  referenceNumber   String?
+  collectedByUserId String
+  collectedBy       User               @relation("PaymentCollector", fields: [collectedByUserId], references: [id])
+  notes             String?
+  ledgerEntries     PartyLedgerEntry[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([partyId, paymentDate])
+  @@index([invoiceId])
+  @@index([paymentDate])
+  @@map("payments")
+}
+
+model PartyLedgerEntry {
+  id             String          @id @default(cuid())
+  partyId        String
+  party          Party           @relation(fields: [partyId], references: [id])
+  entryDate      DateTime        @default(now())
+  entryType      LedgerEntryType
+  invoiceId      String?
+  invoice        Invoice?        @relation(fields: [invoiceId], references: [id])
+  paymentId      String?
+  payment        Payment?        @relation(fields: [paymentId], references: [id])
+  returnId       String?
+  returnRecord   ReturnRecord?   @relation(fields: [returnId], references: [id])
+  debitAmount    Decimal         @default(0) @db.Decimal(12, 2)
+  creditAmount   Decimal         @default(0) @db.Decimal(12, 2)
+  runningBalance Decimal         @db.Decimal(12, 2)
+  notes          String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([partyId, entryDate])
+  @@map("party_ledger_entries")
+}
+
+model ReturnRecord {
+  id                     String             @id @default(cuid())
+  partyId                String
+  party                  Party              @relation(fields: [partyId], references: [id])
+  invoiceId              String?
+  invoice                Invoice?           @relation(fields: [invoiceId], references: [id])
+  productId              String
+  product                Product            @relation(fields: [productId], references: [id])
+  quantityReturnedBoxes  Int                @default(0)
+  reason                 ReturnReason
+  creditAmount           Decimal            @default(0) @db.Decimal(12, 2)
+  replacementIssued      Boolean            @default(false)
+  creditNoteRequired     Boolean            @default(false)
+  createdByUserId        String
+  createdBy              User               @relation("ReturnCreator", fields: [createdByUserId], references: [id])
+  returnDate             DateTime           @default(now())
+  ledgerEntries          PartyLedgerEntry[]
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  @@index([partyId, returnDate])
+  @@index([invoiceId, productId])
+  @@map("returns")
+}
+
+model StockTransaction {
+  id              String               @id @default(cuid())
+  productId       String
+  product         Product              @relation(fields: [productId], references: [id])
+  transactionType StockTransactionType
+  quantityBoxes   Int                  @default(0)
+  referenceType   ReferenceType
+  referenceId     String?
+  invoiceId       String?
+  invoice         Invoice?             @relation(fields: [invoiceId], references: [id])
+  transactionDate DateTime             @default(now())
+  createdByUserId String
+  createdBy       User                 @relation("StockCreator", fields: [createdByUserId], references: [id])
+  notes           String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([productId, transactionDate])
+  @@index([referenceType, referenceId])
+  @@index([referenceType, referenceId, transactionDate])
+  @@index([invoiceId, transactionType])
+  @@map("stock_transactions")
+}
+
+model Scheme {
+  id                 String            @id @default(cuid())
+  name               String
+  schemeType         SchemeType
+  customerCategory   CustomerCategory?
+  partyId            String?
+  buyProductId       String?
+  buyProduct         Product?          @relation("SchemeBuyProduct", fields: [buyProductId], references: [id])
+  buyQuantityBoxes   Int?
+  freeProductId      String?
+  freeProduct        Product?          @relation("SchemeFreeProduct", fields: [freeProductId], references: [id])
+  freeQuantityBoxes  Int?
+  discountPercent    Decimal?          @db.Decimal(5, 2)
+  discountAmount     Decimal?          @db.Decimal(12, 2)
+  effectiveFrom      DateTime
+  effectiveTo        DateTime?
+  isActive           Boolean           @default(true)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([customerCategory, partyId, effectiveFrom, effectiveTo, isActive])
+  @@map("schemes")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  moduleName String
+  tableName  String
+  recordId   String
+  action     String
+  oldValue   Json?
+  newValue   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([tableName, recordId])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
