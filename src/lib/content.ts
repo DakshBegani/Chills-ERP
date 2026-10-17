@@ -1,7 +1,7 @@
 export const copy = {
   app: {
     name: "Chills ERP",
-    tagline: "Chills Amore distribution billing, dispatch, and accounts system",
+    tagline: "Chills Amore orders, delivery, billing, and accounts",
     workspace: "Workspace",
     localLive: "Live"
   },
@@ -62,14 +62,14 @@ export const copy = {
     localModeTitle: "Production workflow",
     localModeDescription: "Orders, invoices, stock, and payments stay connected across owner and delivery logins.",
     tryBeat: "Open beat",
-    tryBeatDescription: "Create an order for one imported party, send it to delivery, then generate the bill.",
+    tryBeatDescription: "Create an order for one imported party, confirm delivery, then generate the bill.",
     openOrders: "Open Orders",
-    steps: ["1. Add Order", "2. Send order to delivery", "3. Confirm delivered quantity", "4. Print invoice"]
+    steps: ["1. Update vehicle stock", "2. Add order", "3. Confirm delivery", "4. Generate invoice"]
   },
   orders: {
     eyebrow: "Order Management",
     title: "Orders",
-    description: "Create party orders from the imported client list, auto-calculate totals, and push confirmed orders into delivery.",
+    description: "Create party orders from the imported client list and make them available to the assigned delivery person.",
     newOrder: "Add Order",
     activeOrders: "Active Orders",
     orderBuilder: "Order Builder",
@@ -122,7 +122,7 @@ export const copy = {
     title: "Delivery Billing",
     description: "Take a party order, add items, and generate the invoice directly from the delivery phone.",
     confirmInvoice: "Confirm & Generate Bill",
-    noOrders: "No dispatched orders yet. Create an order and send it to delivery.",
+    noOrders: "No assigned orders yet. Create an order to begin delivery.",
     deliveredBoxes: "Delivered Boxes",
     returnedBoxes: "Returned Boxes",
     billableBoxes: "Billable boxes",
@@ -160,7 +160,7 @@ export const copy = {
     billedOrders: "Billed orders",
     activeOrders: "Vehicle Orders",
     detailActionTitle: "Confirm delivered quantities",
-    detailActionDescription: "Edit actual delivered boxes, save the delivery, then generate the bill from delivered quantities only."
+    detailActionDescription: "Edit actual delivered boxes, confirm delivery, then generate an invoice. Generated invoices remain editable."
   },
   invoices: {
     eyebrow: "Billing",

@@ -8,19 +8,35 @@ This project uses PostgreSQL through Prisma. The local Docker service is defined
 npm run db:up
 ```
 
-The database runs at:
+The isolated development database runs at:
 
 ```text
-postgresql://postgres:postgres@127.0.0.1:5433/chills_erp?schema=public
+postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public
 ```
 
-Make sure `.env` contains:
+Keep this in `.env.local` so Next.js development never writes to the source database:
 
 ```bash
-DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5433/chills_erp?schema=public"
+DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public"
 ```
 
-For Neon or another hosted PostgreSQL database, set `DATABASE_URL` to the hosted connection string instead. Neon URLs should keep `sslmode=require`.
+## Refresh from the main database
+
+Set `SOURCE_DATABASE_URL` to a read-only Neon/PostgreSQL credential, then run:
+
+```bash
+npm run db:clone-dev
+```
+
+The clone command refuses non-local targets and target database names that do not contain `dev`. It recreates only `chills_erp_dev`; it never writes to the source.
+
+For the hosted tester environment, an owner can refresh the isolated cloud database with:
+
+```bash
+npm run db:clone-staging
+```
+
+This command only accepts a database on the same hosted server whose name contains `staging`. It never recreates the source database.
 
 ## Apply Migrations
 

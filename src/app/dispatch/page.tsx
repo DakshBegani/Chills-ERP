@@ -1,5 +1,5 @@
-import { DispatchWorkspace } from "@/components/DispatchWorkspace";
+import { redirect } from "next/navigation";
 
 export default function DispatchPage() {
-  return <DispatchWorkspace />;
+  redirect("/orders");
 }

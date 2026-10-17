@@ -28,6 +28,7 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState("");
   const isDeliveryMode = mode === "delivery";
+  const isBilled = order?.status === "BILLED";
   const backHref = mode === "dispatch" ? "/dispatch" : mode === "delivery" ? "/delivery" : "/orders";
 
   useEffect(() => {
@@ -105,28 +106,29 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
     });
   }
 
-  async function sendToDelivery() {
-    if (isSaving) return;
-    setIsSaving(true);
-    setMessage("Sending...");
-    try {
-      await patchOrder({ status: "DISPATCHED" });
-      setMessage(copy.orders.sentToDelivery);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not send this order.");
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
   async function saveDelivery() {
     if (!order || isSaving) return;
+    if (order.status === "BILLED") {
+      const existingInvoice = invoices.find((invoice) => invoice.orderId === order.id || invoice.orderNumber === order.orderNumber);
+      router.push(existingInvoice ? `/invoices/${existingInvoice.id}/edit` : "/invoices");
+      return;
+    }
+    const deliveredItems = billableItemsFromDeliveredItems(order.items);
+    const shortages = stockShortages(stock, order.assignedVehicleId, deliveredItems);
+    if (shortages.length) {
+      setMessage(`Not enough stock for ${shortages[0].productName}. Available ${shortages[0].available}, delivery needs ${shortages[0].required}.`);
+      return;
+    }
     setIsSaving(true);
-    setMessage("Saving...");
+    setMessage("Confirming delivery and updating stock...");
+    const shouldDeductStock = order.status !== "DELIVERED";
+    const nextStock = shouldDeductStock ? deductStockForInvoice(stock, order.assignedVehicleId, deliveredItems) : stock;
     try {
+      if (shouldDeductStock) await saveStock(nextStock);
       await patchOrder({ items: order.items, status: "DELIVERED" });
-      setMessage(copy.delivery.saved);
+      setMessage("Delivery confirmed. Vehicle stock has been updated.");
     } catch (error) {
+      if (shouldDeductStock) await saveStock(stock).catch(() => undefined);
       setMessage(error instanceof Error ? error.message : "Could not save delivery quantities.");
     } finally {
       setIsSaving(false);
@@ -137,7 +139,12 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
     if (!order || isSaving) return;
     if (order.status === "BILLED") {
       const existingInvoice = invoices.find((invoice) => invoice.orderId === order.id || invoice.orderNumber === order.orderNumber);
-      router.push(existingInvoice ? `/payments/${existingInvoice.id}` : "/invoices");
+      router.push(existingInvoice ? `/invoices/${existingInvoice.id}/edit` : "/invoices");
+      return;
+    }
+
+    if (order.status !== "DELIVERED") {
+      setMessage("Confirm the delivery first, then generate the invoice.");
       return;
     }
 
@@ -157,19 +164,15 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
     const billedOrder = { ...order, items: order.items, status: "BILLED" as const };
 
     const nextOrders = orders.map((item) => (item.id === order.id ? billedOrder : item));
-    const nextStock = deductStockForInvoice(stock, order.assignedVehicleId, deliveredItems);
     setIsSaving(true);
     setMessage("Generating invoice...");
     setOrder(billedOrder);
     setOrders(nextOrders);
 
     try {
-      await Promise.all([
-        saveInvoice(invoice),
-        saveStock(nextStock)
-      ]);
+      await saveInvoice(invoice);
       await patchOrder({ items: order.items, status: "BILLED" });
-      router.push(`/payments/${invoice.id}`);
+      router.push(`/invoices/${invoice.id}/edit`);
     } catch (error) {
       setOrder(order);
       setOrders(orders);
@@ -228,12 +231,14 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
           <div className="detail-actions">
             {isDeliveryMode ? (
               <>
-                <button className="button secondary" onClick={saveDelivery} disabled={isSaving}>{isSaving ? copy.common.loading : copy.delivery.saveDelivery}</button>
-                <button className="button primary glow" onClick={generateInvoice} disabled={isSaving}>{isSaving ? copy.common.loading : order.status === "BILLED" ? copy.invoices.viewInvoice : copy.delivery.confirmInvoice}</button>
+                <button className="button secondary" onClick={saveDelivery} disabled={isSaving || order.status === "DELIVERED"}>
+                  {isBilled ? "Edit Invoice" : order.status === "DELIVERED" ? "Delivery Confirmed" : isSaving ? copy.common.loading : "Confirm Delivery"}
+                </button>
+                <button className="button primary glow" onClick={generateInvoice} disabled={isSaving}>{isSaving ? copy.common.loading : isBilled ? "Edit Invoice" : "Generate Invoice"}</button>
               </>
             ) : (
-              <button className="button primary glow" disabled={isSaving || order.status === "DISPATCHED" || order.status === "BILLED"} onClick={sendToDelivery}>
-                {isSaving ? copy.common.loading : order.status === "DISPATCHED" ? copy.orders.sentToDelivery : copy.orders.sendToDelivery}
+              <button className="button primary glow" onClick={() => router.push(`/delivery/${order.id}`)}>
+                {isBilled ? "View Delivery & Invoice" : "Update Delivery"}
               </button>
             )}
           </div>
@@ -259,11 +264,11 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
                 <div className="delivery-edit-grid">
                   <label>
                     {copy.delivery.deliveredBoxes}
-                    <input value={item.deliveredBoxes} inputMode="numeric" onChange={(event) => updateDelivered(item.sku, "deliveredBoxes", Number(event.target.value))} />
+                    <input disabled={isBilled} value={item.deliveredBoxes} inputMode="numeric" onChange={(event) => updateDelivered(item.sku, "deliveredBoxes", Number(event.target.value))} />
                   </label>
                   <label>
                     {copy.delivery.returnedBoxes}
-                    <input value={item.returnedBoxes} inputMode="numeric" onChange={(event) => updateDelivered(item.sku, "returnedBoxes", Number(event.target.value))} />
+                    <input disabled={isBilled} value={item.returnedBoxes} inputMode="numeric" onChange={(event) => updateDelivered(item.sku, "returnedBoxes", Number(event.target.value))} />
                   </label>
                   <span className="net-delivery-note">
                     {copy.delivery.billableBoxes}: <strong>{Math.max(0, item.deliveredBoxes - item.returnedBoxes)}</strong>

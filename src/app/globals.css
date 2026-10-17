@@ -485,6 +485,106 @@ textarea:focus-visible {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.dashboard-hero {
+  align-items: center;
+}
+
+.dashboard-hero p:not(.eyebrow) {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.dashboard-hero img {
+  width: min(210px, 32vw);
+  max-height: 84px;
+  object-fit: contain;
+}
+
+.dashboard-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.dashboard-action-tile {
+  aspect-ratio: 1.55 / 1;
+  min-height: 150px;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 9px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  background: linear-gradient(145deg, #ffffff, #f7f4ee);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  text-decoration: none;
+  transition: transform 180ms var(--ease), border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+
+.dashboard-action-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-lg);
+}
+
+.dashboard-action-tile > span {
+  width: 50px;
+  height: 50px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.dashboard-action-tile strong {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(21px, 2.5vw, 29px);
+  font-weight: 500;
+}
+
+.dashboard-action-tile small {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dashboard-work-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.dashboard-work-strip a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.dashboard-work-strip a + a {
+  border-left: 1px solid var(--line);
+}
+
+.dashboard-work-strip strong {
+  color: var(--ink);
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 26px;
+  font-weight: 500;
+}
+
 .content-grid {
   grid-template-columns: minmax(0, 1.2fr) minmax(360px, 0.8fr);
   align-items: flex-start;
@@ -964,7 +1064,7 @@ tr:last-child td {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 0.72fr);
   gap: 18px;
-  align-items: end;
+  align-items: flex-end;
   margin-bottom: 18px;
   padding: clamp(20px, 4vw, 34px);
   border: 1px solid var(--line);
@@ -1102,6 +1202,46 @@ tr:last-child td {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 16px;
+}
+
+.invoice-add-product {
+  min-width: min(420px, 100%);
+  display: flex;
+  gap: 8px;
+}
+
+.invoice-add-product select {
+  min-width: 0;
+  flex: 1;
+}
+
+.compact-quantity-field {
+  margin: 0;
+}
+
+.compact-quantity-field input {
+  max-width: 110px;
+}
+
+.invoice-editor-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: flex-end;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.invoice-editor-footer > div {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+}
+
+.invoice-editor-footer strong {
+  color: var(--ink);
+  font-size: 22px;
 }
 
 .detail-line-list {
@@ -1948,7 +2088,7 @@ tr:last-child td {
   display: grid;
   grid-template-columns: 34px minmax(220px, 1fr) minmax(160px, 0.34fr) minmax(132px, 0.38fr) 42px;
   gap: 10px;
-  align-items: end;
+  align-items: flex-end;
   padding: 12px;
   border: 1px solid rgba(184, 134, 11, 0.18);
   border-radius: 8px;
@@ -2207,7 +2347,7 @@ tr:last-child td {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 10px;
-  align-items: end;
+  align-items: flex-end;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -2834,6 +2974,8 @@ tr:last-child td {
   }
 
   .stats-grid,
+  .dashboard-actions,
+  .dashboard-work-strip,
   .content-grid,
   .form-grid,
   .command-center,
@@ -2841,6 +2983,16 @@ tr:last-child td {
   .workflow-steps,
   .section-toolbar {
     grid-template-columns: 1fr;
+  }
+
+  .dashboard-action-tile {
+    aspect-ratio: auto;
+    min-height: 132px;
+  }
+
+  .dashboard-work-strip a + a {
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 
   .section-toolbar {
@@ -3162,6 +3314,12 @@ tr:last-child td {
   .detail-actions,
   .detail-actions .button {
     width: 100%;
+  }
+
+  .invoice-add-product,
+  .invoice-editor-footer {
+    width: 100%;
+    display: grid;
   }
 
   .invoice-meta,

@@ -36,7 +36,7 @@ All routes should enforce authentication and role permissions before reading or 
 - `POST /api/orders/:id/cancel`
 - `GET /api/pricing/resolve?partyId=&productId=&date=`
 
-## Dispatch
+## Legacy Dispatch (not used by the active UI workflow)
 
 - `GET /api/dispatches`
 - `POST /api/dispatches`

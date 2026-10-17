@@ -41,7 +41,7 @@ export function DeliveryWorkspace() {
     if (!order) return;
     if (order.status === "BILLED") {
       const invoice = invoices.find((item) => item.orderId === order.id || item.orderNumber === order.orderNumber);
-      router.push(invoice ? `/payments/${invoice.id}` : "/invoices");
+      router.push(invoice ? `/invoices/${invoice.id}/edit` : "/invoices");
       return;
     }
     router.push(`/delivery/${order.id}`);
@@ -110,6 +110,7 @@ export function DeliveryWorkspace() {
           </div>
           <div className="delivery-home-actions">
             <button className="button secondary" onClick={() => router.push("/delivery/stock/edit")}>{copy.delivery.addStock}</button>
+            <button className="button secondary" onClick={() => router.push("/delivery/report")}>End of Day</button>
             <button className="button primary" onClick={() => router.push("/delivery/invoice/new")}>{copy.delivery.startInvoice}</button>
           </div>
         </article>
@@ -140,7 +141,7 @@ export function DeliveryWorkspace() {
                 <span>{order.items.length} {copy.orders.totalItems.toLowerCase()}</span>
                 <strong>₹{order.totalAmount.toLocaleString("en-IN")}</strong>
                 <span className="status">{order.status}</span>
-                <span className="row-chevron">{order.status === "BILLED" ? copy.invoices.viewInvoice : copy.delivery.saveInvoiceOrder}</span>
+                <span className="row-chevron">{order.status === "BILLED" ? "Edit invoice" : "Update delivery"}</span>
               </button>
             </article>
           ))

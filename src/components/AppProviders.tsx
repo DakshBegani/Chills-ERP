@@ -78,8 +78,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const deliveryCredentials = useMemo(
     () =>
       deliveryVehicles.map((vehicle, index) => ({
-        username: `delivery${String(index + 1).padStart(3, "0")}`,
-        password: `delivery${String(index + 1).padStart(3, "0")}`,
+        username: `${process.env.NEXT_PUBLIC_DELIVERY_USERNAME_PREFIX ?? "delivery"}${String(index + 1).padStart(3, "0")}`,
+        password: `${process.env.NEXT_PUBLIC_DELIVERY_PASSWORD_PREFIX ?? "delivery"}${String(index + 1).padStart(3, "0")}`,
         vehicle
       })),
     [deliveryVehicles]
@@ -109,7 +109,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     const username = usernameInput.trim().toLowerCase();
     const password = passwordInput.trim();
 
-    if (username === "chillsicecream" && password === "chills1978") {
+    const ownerUsername = (process.env.NEXT_PUBLIC_OWNER_USERNAME ?? "chillsicecream").trim().toLowerCase();
+    const ownerAccessKey = process.env.NEXT_PUBLIC_OWNER_ACCESS_KEY ?? "chills1978";
+    if (username === ownerUsername && password === ownerAccessKey) {
       persistSession({
         username,
         displayName: "Owner",

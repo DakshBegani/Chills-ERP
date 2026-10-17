@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     if (session && isLoginPage) {
-      router.replace(session.role === "SALES_DELIVERY" ? "/delivery" : "/");
+      router.replace("/");
     }
   }, [isAuthLoaded, isLoginPage, router, session]);
 

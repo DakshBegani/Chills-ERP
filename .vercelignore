@@ -1,0 +1,10 @@
+.git
+.next
+node_modules
+.env*
+android
+ios
+docs
+coverage
+*.log
+*.tsbuildinfo

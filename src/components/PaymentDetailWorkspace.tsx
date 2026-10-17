@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { InvoicePreview } from "@/components/InvoicePreview";
@@ -14,6 +15,7 @@ type PaymentDetailWorkspaceProps = {
 };
 
 export function PaymentDetailWorkspace({ id }: PaymentDetailWorkspaceProps) {
+  const router = useRouter();
   const { role, activeDeliveryVehicleId } = useActiveRole();
   const { invoices, setInvoices } = useErpStore();
   const [invoice, setInvoice] = useState<LocalInvoice | null>(null);
@@ -143,6 +145,7 @@ export function PaymentDetailWorkspace({ id }: PaymentDetailWorkspaceProps) {
             </div>
           </div>
           <div className="detail-actions">
+            <button className="button secondary" onClick={() => router.push(`/invoices/${invoice.id}/edit`)}>Edit Invoice</button>
             <button className="button primary glow" onClick={savePayment} disabled={invoiceDueAmount(invoice) <= 0}>{copy.payments.recordPayment}</button>
             <button className="button secondary" onClick={copyWhatsAppText}>{copy.invoices.share}</button>
             <button className="button secondary" onClick={downloadExcel}>{copy.invoices.downloadExcel}</button>

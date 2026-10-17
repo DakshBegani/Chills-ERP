@@ -91,6 +91,26 @@ export type DeliveryInvoiceDraft = {
   items: LocalOrderItem[];
 };
 
+export type DeliveryDayProductSummary = {
+  sku: string;
+  productName: string;
+  openingBoxes: number;
+  soldBoxes: number;
+  remainingBoxes: number;
+  soldAmount: number;
+};
+
+export type DeliveryDaySummary = {
+  invoiceCount: number;
+  soldBoxes: number;
+  soldAmount: number;
+  collectedAmount: number;
+  outstandingAmount: number;
+  openingBoxes: number;
+  remainingBoxes: number;
+  products: DeliveryDayProductSummary[];
+};
+
 export type OrderDraft = {
   partyNumber: string;
   vehicleId: string;
@@ -341,6 +361,121 @@ export function deductStockForInvoice(stock: DeliveryStockItem[], vehicleId: str
       };
     })
     .filter((stockItem) => stockItem.boxes > 0);
+}
+
+export function stockShortagesForInvoiceUpdate(
+  stock: DeliveryStockItem[],
+  vehicleId: string | undefined,
+  previousItems: Pick<LocalOrderItem, "sku" | "boxes" | "productName">[],
+  nextItems: Pick<LocalOrderItem, "sku" | "boxes" | "productName">[]
+) {
+  if (!vehicleId) return [];
+  const previousBySku = new Map(previousItems.map((item) => [item.sku, item.boxes]));
+
+  return nextItems
+    .map((item) => {
+      const additionalBoxes = Math.max(0, item.boxes - (previousBySku.get(item.sku) ?? 0));
+      const available = stock.find((stockItem) => stockItem.vehicleId === vehicleId && stockItem.sku === item.sku)?.boxes ?? 0;
+      return { sku: item.sku, productName: item.productName, required: additionalBoxes, available };
+    })
+    .filter((item) => item.required > item.available);
+}
+
+export function adjustStockForInvoiceUpdate(
+  stock: DeliveryStockItem[],
+  vehicleId: string | undefined,
+  previousItems: Pick<LocalOrderItem, "sku" | "boxes">[],
+  nextItems: Pick<LocalOrderItem, "sku" | "boxes">[]
+) {
+  if (!vehicleId) return stock;
+
+  const now = new Date().toISOString();
+  const previousBySku = new Map(previousItems.map((item) => [item.sku, item.boxes]));
+  const nextBySku = new Map(nextItems.map((item) => [item.sku, item.boxes]));
+  const affectedSkus = new Set([...previousBySku.keys(), ...nextBySku.keys()]);
+  const currentBySku = new Map(
+    stock
+      .filter((item) => item.vehicleId === vehicleId)
+      .map((item) => [item.sku, item])
+  );
+
+  const updatedForVehicle: DeliveryStockItem[] = [];
+  for (const sku of affectedSkus) {
+    const current = currentBySku.get(sku);
+    const returnedBoxes = previousBySku.get(sku) ?? 0;
+    const newlySoldBoxes = nextBySku.get(sku) ?? 0;
+    const boxes = Math.max(0, (current?.boxes ?? 0) + returnedBoxes - newlySoldBoxes);
+    currentBySku.delete(sku);
+    if (boxes > 0) updatedForVehicle.push({ vehicleId, sku, boxes, updatedAt: now });
+  }
+
+  updatedForVehicle.push(...currentBySku.values());
+  return [...stock.filter((item) => item.vehicleId !== vehicleId), ...updatedForVehicle];
+}
+
+function isSameLocalDay(value: string, day: Date) {
+  const date = new Date(value);
+  return date.getFullYear() === day.getFullYear()
+    && date.getMonth() === day.getMonth()
+    && date.getDate() === day.getDate();
+}
+
+export function deliveryDaySummary(
+  invoices: LocalInvoice[],
+  stock: DeliveryStockItem[],
+  vehicleId: string,
+  day = new Date()
+): DeliveryDaySummary {
+  const dailyInvoices = invoices.filter((invoice) => invoice.assignedVehicleId === vehicleId && isSameLocalDay(invoice.invoiceDate, day));
+  const productMap = new Map<string, DeliveryDayProductSummary>();
+
+  for (const stockItem of stock.filter((item) => item.vehicleId === vehicleId)) {
+    productMap.set(stockItem.sku, {
+      sku: stockItem.sku,
+      productName: stockItem.sku,
+      openingBoxes: stockItem.boxes,
+      soldBoxes: 0,
+      remainingBoxes: stockItem.boxes,
+      soldAmount: 0
+    });
+  }
+
+  for (const invoice of dailyInvoices) {
+    for (const item of invoice.items) {
+      const current = productMap.get(item.sku) ?? {
+        sku: item.sku,
+        productName: item.productName,
+        openingBoxes: 0,
+        soldBoxes: 0,
+        remainingBoxes: 0,
+        soldAmount: 0
+      };
+      current.productName = item.productName;
+      current.soldBoxes += item.boxes;
+      current.openingBoxes += item.boxes;
+      current.soldAmount = roundMoney(current.soldAmount + item.lineTotal);
+      productMap.set(item.sku, current);
+    }
+  }
+
+  const products = [...productMap.values()].sort((a, b) => b.soldBoxes - a.soldBoxes || a.productName.localeCompare(b.productName));
+  const soldAmount = roundMoney(dailyInvoices.reduce((total, invoice) => total + invoice.totalAmount, 0));
+  const collectedAmount = roundMoney(dailyInvoices.reduce((total, invoice) => {
+    return total + invoice.payments
+      .filter((payment) => isSameLocalDay(payment.date, day))
+      .reduce((paymentTotal, payment) => paymentTotal + payment.amount, 0);
+  }, 0));
+
+  return {
+    invoiceCount: dailyInvoices.length,
+    soldBoxes: products.reduce((total, item) => total + item.soldBoxes, 0),
+    soldAmount,
+    collectedAmount,
+    outstandingAmount: roundMoney(Math.max(0, soldAmount - collectedAmount)),
+    openingBoxes: products.reduce((total, item) => total + item.openingBoxes, 0),
+    remainingBoxes: products.reduce((total, item) => total + item.remainingBoxes, 0),
+    products
+  };
 }
 
 export function createInvoiceFromOrder(order: LocalOrder, existingInvoices: LocalInvoice[] | number): LocalInvoice {

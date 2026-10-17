@@ -7,7 +7,6 @@
 - Products
 - Price Lists
 - Orders
-- Dispatch
 - Delivery
 - Invoices
 - Payments
@@ -19,21 +18,20 @@
 ## Shared Components
 
 - `AppShell` - responsive sidebar on desktop and bottom nav on mobile
-- `StatCard` - dashboard metrics
+- `DashboardWorkspace` - role-aware quick actions and today-at-a-glance work
 - `DataTable` - responsive table/card hybrid
 - `InvoicePreview` - printable invoice preview based on the sample bill
 - `MobileActionBar` - sticky mobile actions for delivery and invoice screens
 
 ## Main Pages
 
-- Dashboard: sales today, pending dispatch, collections, outstanding, credit alerts
+- Dashboard: Generate Invoice, New Order, and Add Stock quick actions
 - Parties: customer master, category, route, credit limit, balance
 - Products: SKU, pack size, units per box, GST, MRP, active status
 - Price Lists: category pricing, party-specific overrides, effective dates
 - Orders: order creation, pricing auto-fill, status workflow
-- Dispatch: assign route, vehicle, delivery staff, loading sheet
 - Delivery: mobile-first assigned orders, quantity confirmation, returns
-- Invoices: challan-style invoice preview, PDF, print, share
+- Invoices: editable challan-style invoice, print, export, and share
 - Payments: unpaid invoices, partial allocation, receipts
 - Reports: sales, dispatch, accounts, stock, product movement
 - Settings: users, roles, vehicles, routes, audit logs
@@ -41,11 +39,11 @@
 ## Mobile Delivery Flow
 
 1. Sales staff logs in.
-2. Today’s assigned route and orders appear first.
+2. Staff updates vehicle stock and sees assigned orders.
 3. Staff opens an order.
 4. Ordered quantity is prefilled as delivered quantity.
 5. Staff adjusts boxes/pieces, marks returns or meltage, and confirms delivery.
-6. ERP generates invoice from confirmed quantities.
+6. ERP generates an invoice from confirmed quantities; it can be edited later.
 7. Staff records cash/UPI/bank payment or marks pending.
 8. Staff downloads, prints, or shares invoice.
 

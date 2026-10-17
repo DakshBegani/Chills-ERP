@@ -1,4 +1,5 @@
 import { LocalInvoice, invoiceDueAmount } from "@/lib/local-erp";
+import { serverEnv } from "@/lib/env";
 
 export type SmsSendResult = {
   provider: "twilio" | "msg91";
@@ -30,7 +31,7 @@ export function buildInvoiceSms(invoice: LocalInvoice) {
 }
 
 export async function sendSms(to: string, message: string): Promise<SmsSendResult> {
-  const provider = process.env.SMS_PROVIDER?.toLowerCase();
+  const provider = serverEnv.smsProvider;
 
   if (provider === "twilio") {
     return sendTwilioSms(to, message);
@@ -44,15 +45,15 @@ export async function sendSms(to: string, message: string): Promise<SmsSendResul
 }
 
 async function sendTwilioSms(to: string, message: string): Promise<SmsSendResult> {
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  const from = process.env.TWILIO_FROM_NUMBER;
+  const accountSid = serverEnv.twilioAccountSid;
+  const authToken = serverEnv.twilioAuthToken;
+  const from = serverEnv.twilioFromNumber;
 
   if (!accountSid || !authToken || !from) {
     throw new SmsConfigurationError("Missing TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, or TWILIO_FROM_NUMBER.");
   }
 
-  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`, {
+  const response = await fetch(`${serverEnv.twilioApiBaseUrl}/2010-04-01/Accounts/${accountSid}/Messages.json`, {
     method: "POST",
     headers: {
       Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`,
@@ -70,17 +71,17 @@ async function sendTwilioSms(to: string, message: string): Promise<SmsSendResult
 }
 
 async function sendMsg91Sms(to: string, message: string): Promise<SmsSendResult> {
-  const authKey = process.env.MSG91_AUTH_KEY;
-  const senderId = process.env.MSG91_SENDER_ID;
-  const route = process.env.MSG91_ROUTE ?? "4";
-  const country = process.env.MSG91_COUNTRY ?? "91";
+  const authKey = serverEnv.msg91AuthKey;
+  const senderId = serverEnv.msg91SenderId;
+  const route = serverEnv.msg91Route;
+  const country = serverEnv.msg91Country;
 
   if (!authKey || !senderId) {
     throw new SmsConfigurationError("Missing MSG91_AUTH_KEY or MSG91_SENDER_ID.");
   }
 
   const digits = to.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
-  const response = await fetch("https://control.msg91.com/api/sendhttp.php", {
+  const response = await fetch(serverEnv.msg91ApiUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({

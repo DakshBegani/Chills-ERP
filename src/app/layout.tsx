@@ -27,7 +27,7 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: "Chills ERP",
-  description: "Ice cream distribution billing, dispatch, and accounts system"
+  description: "Ice cream distribution orders, delivery, billing, and accounts system"
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

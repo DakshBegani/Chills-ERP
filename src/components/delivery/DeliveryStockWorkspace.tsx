@@ -51,6 +51,7 @@ export function DeliveryStockWorkspace() {
           <button className="button primary glow" onClick={() => router.push("/delivery/stock/edit")}>
             {stockRows.length ? copy.delivery.editStock : copy.delivery.addStock}
           </button>
+          <button className="button secondary" onClick={() => router.push("/delivery/report")}>End of Day</button>
         </div>
         {!isLoaded ? (
           <div className="table-empty">{copy.common.loading}</div>

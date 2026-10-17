@@ -17,14 +17,15 @@
 
 ## Phase 3
 
-- Dispatch assignment
-- Vehicle and route masters
+- Vehicle assignment during order creation
+- Vehicle and route masters (no separate dispatch action)
 - Mobile assigned order view
 - Delivery confirmation with actual delivered quantity
 
 ## Phase 4
 
 - Invoice generation from delivery confirmation
+- Always-available invoice editing with stock reconciliation
 - Invoice PDF
 - Print, download, and manual WhatsApp/SMS share link
 - Credit limit warning before billing

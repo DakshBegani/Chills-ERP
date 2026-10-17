@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { InvoicePreview } from "@/components/InvoicePreview";
@@ -10,6 +11,7 @@ import { downloadInvoiceExcel } from "@/lib/invoice-export";
 import { normalizeInvoice } from "@/lib/local-erp";
 
 export function InvoiceWorkspace() {
+  const router = useRouter();
   const { role, activeDeliveryVehicleId } = useActiveRole();
   const { invoices, isLoaded } = useErpStore();
   const normalizedInvoices = useMemo(() => invoices.map(normalizeInvoice), [invoices]);
@@ -101,6 +103,7 @@ export function InvoiceWorkspace() {
           <aside className="panel glass-panel no-print">
             <h2>{copy.invoices.actions}</h2>
             <div className="action-list">
+              <button className="button primary" onClick={() => router.push(`/invoices/${selectedInvoice.id}/edit`)}>Edit Invoice</button>
               <button className="button primary" onClick={printInvoice}>{copy.invoices.print}</button>
               <button className="button secondary" onClick={downloadExcel}>{copy.invoices.downloadExcel}</button>
               <button className="button secondary" onClick={copyWhatsAppText}>{copy.invoices.share}</button>

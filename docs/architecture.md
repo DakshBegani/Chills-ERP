@@ -1,6 +1,6 @@
 # Chills ERP Architecture
 
-Chills ERP is a mobile-first ERP for an ice cream distribution company. The MVP uses Next.js, PostgreSQL, Prisma, role-based access, and PDF invoice generation. The design favors the daily flow: order entry, dispatch assignment, mobile delivery confirmation, invoice creation, payment collection, and party-wise outstanding reports.
+Chills ERP is a mobile-first ERP for an ice cream distribution company. The MVP uses Next.js, PostgreSQL, Prisma, role-based access, and invoice generation. The daily flow is vehicle stock, order entry, mobile delivery confirmation, editable invoice creation, payment collection, and party-wise outstanding reports.
 
 ## Suggested Folder Structure
 
@@ -61,7 +61,8 @@ chills-erp/
 - Pricing priority is party-specific price, then category price, then product default price.
 - Sales/delivery staff can confirm deliveries, generate invoices, and record collections, but cannot edit masters or price lists.
 - Accountants control payments, ledgers, outstanding balances, and reports.
-- Dispatch managers assign route, vehicle, and delivery person.
+- Orders are assigned to a delivery vehicle when created; there is no separate dispatch step in the active workflow.
+- Generated invoices remain editable, with vehicle stock and order totals updated with the change.
 - Admin/Owner can override credit limit warnings and access all modules.
 - Audit logs are created for price changes, invoices, payments, and master edits.
 
