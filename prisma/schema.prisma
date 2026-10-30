@@ -277,6 +277,31 @@ model OrderItem {
   @@map("order_items")
 }
 
+model DailyVehicleReport {
+  id                 String    @id @default(cuid())
+  reportDate         DateTime  @db.Date
+  username           String
+  displayName        String
+  roleCode           String
+  vehicleId          String
+  vehicleName        String
+  openingOdometer    Decimal   @db.Decimal(12, 1)
+  closingOdometer    Decimal?  @db.Decimal(12, 1)
+  openingImageData   String?   @db.Text
+  closingImageData   String?   @db.Text
+  status             String    @default("DRAFT")
+  verificationNote   String?   @db.Text
+  verifiedByUsername String?
+  verifiedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([reportDate, username])
+  @@index([reportDate, vehicleId])
+  @@index([status, reportDate])
+  @@map("daily_vehicle_reports")
+}
+
 model Dispatch {
   id               String         @id @default(cuid())
   dispatchNumber   String         @unique

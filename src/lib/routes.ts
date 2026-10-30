@@ -7,7 +7,6 @@ export const navItems = [
   { key: "priceLists", href: "/price-lists", label: copy.nav.priceLists },
   { key: "orders", href: "/orders", label: copy.nav.orders },
   { key: "dispatch", href: "/dispatch", label: copy.nav.dispatch },
-  { key: "delivery", href: "/delivery", label: copy.nav.delivery },
   { key: "invoices", href: "/invoices", label: copy.nav.invoices },
   { key: "payments", href: "/payments", label: copy.nav.payments },
   { key: "returns", href: "/returns", label: copy.nav.returns },

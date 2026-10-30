@@ -19,7 +19,9 @@ export default function LoginPage() {
       setMessage(result.message ?? "Login failed.");
       return;
     }
-    router.replace(username.trim().toLowerCase().startsWith("delivery") ? "/delivery" : "/");
+    const normalizedUsername = username.trim().toLowerCase();
+    const operationalLogin = normalizedUsername.startsWith("delivery") || normalizedUsername.startsWith("marketing") || normalizedUsername.startsWith("backoffice");
+    router.replace(operationalLogin ? "/orders" : "/");
   }
 
   return (

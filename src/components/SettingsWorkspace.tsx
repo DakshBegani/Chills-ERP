@@ -5,7 +5,7 @@ import { copy } from "@/lib/content";
 
 export function SettingsWorkspace() {
   const { role, deliveryVehicles, addDeliveryVehicle, updateDeliveryVehicle } = useActiveRole();
-  const isOwner = role === "ADMIN_OWNER";
+  const isOwner = role === "ADMIN";
 
   return (
     <>

@@ -1,5 +1,5 @@
-import { DeliveryWorkspace } from "@/components/DeliveryWorkspace";
+import { redirect } from "next/navigation";
 
 export default function DeliveryPage() {
-  return <DeliveryWorkspace />;
+  redirect("/orders");
 }

@@ -70,6 +70,26 @@ function fromInvoicePaymentStatus(status: InvoicePaymentStatus): LocalInvoice["p
   return "Unpaid";
 }
 
+function orderMetadataFromNotes(notes?: string | null): Pick<LocalOrder, "source" | "createdByUsername" | "createdByName" | "submittedToBackOfficeAt"> {
+  if (!notes) return {};
+  try {
+    const parsed = JSON.parse(notes) as Pick<LocalOrder, "source" | "createdByUsername" | "createdByName" | "submittedToBackOfficeAt">;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function orderMetadataToNotes(order: LocalOrder) {
+  if (!order.source && !order.createdByUsername && !order.createdByName && !order.submittedToBackOfficeAt) return null;
+  return JSON.stringify({
+    source: order.source,
+    createdByUsername: order.createdByUsername,
+    createdByName: order.createdByName,
+    submittedToBackOfficeAt: order.submittedToBackOfficeAt
+  });
+}
+
 function toInvoicePaymentStatus(status: LocalInvoice["paymentStatus"]): InvoicePaymentStatus {
   if (status === "Paid") return InvoicePaymentStatus.PAID;
   if (status === "Partially Paid") return InvoicePaymentStatus.PARTIALLY_PAID;
@@ -118,6 +138,7 @@ export function dbOrderToLocal(order: DbOrder): LocalOrder {
     assignedVehicleNumber: order.assignedVehicle?.vehicleNumber,
     assignedDeliveryPersonId: order.assignedDeliveryPersonId ?? undefined,
     assignedDeliveryPersonName: order.assignedDeliveryPerson?.name,
+    ...orderMetadataFromNotes(order.notes),
     status: fromOrderStatus(order.status),
     createdAt: order.createdAt.toISOString(),
     items: order.items.map(dbOrderItemToLocal),
@@ -242,6 +263,7 @@ export async function upsertLocalOrder(order: LocalOrder) {
         partyId: party.id,
         assignedRouteId: route?.id ?? party.routeId,
         assignedVehicleId: vehicle?.id,
+        notes: orderMetadataToNotes(order),
         status: toOrderStatus(order.status),
         subtotalAmount: subtotal,
         gstAmount: gst,
@@ -254,6 +276,7 @@ export async function upsertLocalOrder(order: LocalOrder) {
         createdByUserId: userId,
         assignedRouteId: route?.id ?? party.routeId,
         assignedVehicleId: vehicle?.id,
+        notes: orderMetadataToNotes(order),
         status: toOrderStatus(order.status),
         subtotalAmount: subtotal,
         gstAmount: gst,

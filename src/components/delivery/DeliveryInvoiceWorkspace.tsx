@@ -144,7 +144,7 @@ export function DeliveryInvoiceWorkspace() {
     <>
       <header className="detail-hero mobile-invoice-hero">
         <div>
-          <button className="detail-back-link" onClick={() => router.push("/delivery")}>{copy.common.back}</button>
+          <button className="detail-back-link" onClick={() => router.push("/orders")}>{copy.common.back}</button>
           <p className="eyebrow">{copy.delivery.invoiceEyebrow}</p>
           <h1>{copy.delivery.invoiceBuilderTitle}</h1>
         </div>

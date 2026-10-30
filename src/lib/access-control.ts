@@ -1,10 +1,8 @@
 export type RoleCode =
-  | "ADMIN_OWNER"
-  | "OFFICE_STAFF"
-  | "SALES_DELIVERY"
-  | "DISPATCH_MANAGER"
-  | "ACCOUNTANT"
-  | "VIEWER";
+  | "ADMIN"
+  | "BACK_OFFICE"
+  | "DELIVERY"
+  | "MARKETING";
 
 export type Permission =
   | "dashboard:read"
@@ -25,7 +23,7 @@ export type Permission =
   | "credit:override";
 
 const rolePermissions: Record<RoleCode, Permission[]> = {
-  ADMIN_OWNER: [
+  ADMIN: [
     "dashboard:read",
     "parties:manage",
     "products:manage",
@@ -43,38 +41,29 @@ const rolePermissions: Record<RoleCode, Permission[]> = {
     "settings:manage",
     "credit:override"
   ],
-  OFFICE_STAFF: [
+  BACK_OFFICE: [
     "dashboard:read",
     "parties:manage",
-    "products:manage",
     "orders:manage",
     "invoices:read",
+    "stock:manage",
     "reports:read"
   ],
-  SALES_DELIVERY: [
+  DELIVERY: [
     "dashboard:read",
     "orders:manage",
     "delivery:confirm",
     "invoices:create",
     "invoices:read",
     "payments:manage",
-    "stock:manage"
+    "stock:manage",
+    "reports:read"
   ],
-  DISPATCH_MANAGER: [
+  MARKETING: [
     "dashboard:read",
     "orders:manage",
-    "dispatch:manage",
-    "invoices:read",
     "reports:read"
-  ],
-  ACCOUNTANT: [
-    "dashboard:read",
-    "invoices:read",
-    "payments:manage",
-    "ledger:read",
-    "reports:read"
-  ],
-  VIEWER: ["dashboard:read", "invoices:read", "ledger:read", "reports:read"]
+  ]
 };
 
 export function isRoleCode(value: string | null): value is RoleCode {
@@ -82,19 +71,19 @@ export function isRoleCode(value: string | null): value is RoleCode {
 }
 
 export function can(role: RoleCode, permission: Permission) {
-  return (rolePermissions[role] ?? rolePermissions.ADMIN_OWNER).includes(permission);
+  return (rolePermissions[role] ?? rolePermissions.ADMIN).includes(permission);
 }
 
 export function permissionsFor(role: RoleCode) {
-  return rolePermissions[role] ?? rolePermissions.ADMIN_OWNER;
+  return rolePermissions[role] ?? rolePermissions.ADMIN;
 }
 
 export function visibleNavForRole(role: RoleCode) {
-  const permissions = rolePermissions[role] ?? rolePermissions.ADMIN_OWNER;
+  const permissions = rolePermissions[role] ?? rolePermissions.ADMIN;
 
   return {
     dashboard: permissions.includes("dashboard:read"),
-    parties: true,
+    parties: role === "ADMIN" || role === "BACK_OFFICE",
     products: false,
     priceLists: false,
     orders: permissions.includes("orders:manage"),

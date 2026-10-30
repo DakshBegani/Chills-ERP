@@ -11,7 +11,6 @@ import {
   CreditCard,
   FileText,
   Gauge,
-  MapPinned,
   PackageSearch,
   ReceiptText,
   RotateCcw,
@@ -34,7 +33,6 @@ const navIcons = {
   priceLists: ReceiptText,
   orders: ClipboardList,
   dispatch: Truck,
-  delivery: MapPinned,
   invoices: FileText,
   payments: CreditCard,
   returns: RotateCcw,
@@ -47,17 +45,21 @@ function canOpenPath(pathname: string, visibleNav: ReturnType<typeof visibleNavF
   if (pathname === "/") return true;
   if (pathname.startsWith("/access")) return visibleNav.access;
   if (pathname.startsWith("/orders")) return visibleNav.orders;
+  if (pathname.startsWith("/order-details")) return visibleNav.orders;
+  if (pathname.startsWith("/items")) return visibleNav.orders;
   if (pathname.startsWith("/dispatch")) return visibleNav.dispatch;
   if (pathname.startsWith("/delivery/stock")) return visibleNav.stock;
-  if (pathname.startsWith("/delivery")) return visibleNav.delivery;
+  if (pathname.startsWith("/delivery/invoice")) return visibleNav.invoices;
+  if (pathname.startsWith("/delivery")) return visibleNav.orders;
   if (pathname.startsWith("/invoices")) return visibleNav.invoices;
-  if (pathname.startsWith("/payments")) return visibleNav.payments || role === "SALES_DELIVERY";
+  if (pathname.startsWith("/payments")) return visibleNav.payments || role === "DELIVERY";
   if (pathname.startsWith("/settings")) return visibleNav.settings;
   if (pathname.startsWith("/parties")) return visibleNav.parties;
   if (pathname.startsWith("/products")) return visibleNav.products;
   if (pathname.startsWith("/price-lists")) return visibleNav.priceLists;
   if (pathname.startsWith("/returns")) return visibleNav.returns;
   if (pathname.startsWith("/stock")) return visibleNav.stock;
+  if (pathname.startsWith("/daily-report")) return visibleNav.reports;
   if (pathname.startsWith("/reports")) return visibleNav.reports;
   return true;
 }
@@ -73,8 +75,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const canOpenCurrentPage = canOpenPath(pathname, visibleNav, role);
   const visibleItems = navItems
     .filter((item) => visibleNav[item.key])
-    .map((item) => (role === "SALES_DELIVERY" && item.key === "stock" ? { ...item, href: "/delivery/stock" } : item));
-  const activeItem = visibleItems.find((item) => item.href === pathname) ?? visibleItems[0];
+    .map((item) => {
+      if (role === "DELIVERY" && item.key === "stock") return { ...item, href: "/delivery/stock" };
+      if ((role === "MARKETING" || role === "BACK_OFFICE" || role === "DELIVERY") && item.key === "reports") {
+        return { ...item, href: "/daily-report", label: "Daily Reports" };
+      }
+      return item;
+    });
+  const activeNavKey = pathname.startsWith("/delivery/stock")
+    ? "stock"
+    : pathname.startsWith("/delivery/invoice")
+      ? "invoices"
+      : pathname.startsWith("/delivery")
+        ? "orders"
+        : pathname.startsWith("/order-details")
+          ? "orders"
+          : pathname.startsWith("/items")
+            ? "orders"
+          : pathname.startsWith("/daily-report")
+            ? "reports"
+        : null;
+  const activeItem = visibleItems.find((item) => item.href === pathname || item.key === activeNavKey) ?? visibleItems[0];
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -124,7 +145,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav>
           {visibleItems.map((item) => {
             const Icon = navIcons[item.key];
-            const isActive = item.href === pathname;
+            const isActive = item.href === pathname || item.key === activeNavKey;
 
             return (
             <Link key={item.href} href={item.href as Route} className={isActive ? "active" : undefined}>
@@ -149,7 +170,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="panel empty-state">
             <p className="eyebrow">{copy.auth.title}</p>
             <h1>Access restricted</h1>
-            <p>This local role cannot open this workflow. Switch to Owner if you need full ERP access.</p>
+            <p>This profile cannot open this workflow. Sign in as Admin if you need full ERP access.</p>
           </div>
         )}
       </main>
@@ -175,12 +196,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <strong>{session.displayName}</strong>
               <small>{role.replace("_", " ").toLowerCase()}</small>
             </div>
-            <AddPartyButton variant="primary" />
+            {visibleNav.parties ? <AddPartyButton variant="primary" /> : null}
             <button type="button" className="button secondary" onClick={logout}>Logout</button>
             <nav className="mobile-menu-list">
               {visibleItems.map((item) => {
                 const Icon = navIcons[item.key];
-                const isActive = item.href === pathname;
+                const isActive = item.href === pathname || item.key === activeNavKey;
 
                 return (
                   <Link key={item.href} href={item.href as Route} className={`mobile-menu-row ${isActive ? "active" : ""}`}>

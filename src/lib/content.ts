@@ -54,7 +54,6 @@ export const copy = {
     perBox: "per box",
     loading: "Loading...",
     back: "Back",
-    nextAction: "Next action",
     all: "All"
   },
   dashboard: {
@@ -67,7 +66,7 @@ export const copy = {
     steps: ["1. Update vehicle stock", "2. Add order", "3. Confirm delivery", "4. Generate invoice"]
   },
   orders: {
-    eyebrow: "Order Management",
+    eyebrow: "Orders",
     title: "Orders",
     description: "Create party orders from the imported client list and make them available to the assigned delivery person.",
     newOrder: "Add Order",
@@ -80,8 +79,8 @@ export const copy = {
     phone: "Phone",
     preview: "Preview",
     totals: "totals",
-    searchParty: "Search party name, phone, code, or beat",
-    searchPlaceholder: "Try Radha Raipur, BT1, phone, or party code",
+    searchPlaceholder: "Search",
+    searchParty: "Search party",
     party: "Party",
     matchingParties: "Matching parties",
     product: "Product",
@@ -131,8 +130,8 @@ export const copy = {
     loading: "Loading assigned orders...",
     saved: "Delivery quantities saved.",
     deliveredValue: "Delivered value",
-    stockEyebrow: "Vehicle Stock",
     invoiceEyebrow: "Mobile Invoice",
+    stockEyebrow: "Vehicle Stock",
     stockTitle: "Delivery Stock",
     stockDescription: "See and adjust the boxes currently loaded with this delivery vehicle.",
     currentStock: "Current Stock",

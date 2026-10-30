@@ -30,7 +30,7 @@ export function PaymentDetailWorkspace({ id }: PaymentDetailWorkspaceProps) {
       setIsLoading(true);
       const localInvoice = invoices.find((item) => item.id === id || item.invoiceNumber === id);
       if (localInvoice) {
-        if (role === "SALES_DELIVERY" && localInvoice.assignedVehicleId !== activeDeliveryVehicleId) {
+        if (role === "DELIVERY" && localInvoice.assignedVehicleId !== activeDeliveryVehicleId) {
           setInvoice(null);
           setIsLoading(false);
           return;

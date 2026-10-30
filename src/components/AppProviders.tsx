@@ -40,7 +40,7 @@ export function useActiveRole() {
 }
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
-  const [role, setRole] = useState<RoleCode>("ADMIN_OWNER");
+  const [role, setRole] = useState<RoleCode>("ADMIN");
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isAuthLoaded, setIsAuthLoaded] = useState(false);
   const [activeDeliveryVehicleId, setActiveDeliveryVehicleId] = useState(defaultDeliveryVehicleId);
@@ -49,23 +49,34 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const savedVehicles = window.localStorage?.getItem(storageKeys.deliveryVehicles);
-      const parsedVehicles = savedVehicles ? (JSON.parse(savedVehicles) as DeliveryVehicle[]) : null;
-      const usableVehicles = parsedVehicles?.length ? parsedVehicles : defaultVehicles;
+      const parsedVehicles = savedVehicles ? (JSON.parse(savedVehicles) as DeliveryVehicle[]) : [];
+      const savedById = new Map(parsedVehicles.map((vehicle) => [vehicle.id, vehicle]));
+      const defaultIds = new Set(defaultVehicles.map((vehicle) => vehicle.id));
+      const usableVehicles = [
+        ...defaultVehicles.map((vehicle) => ({ ...vehicle, ...savedById.get(vehicle.id), kind: vehicle.kind })),
+        ...parsedVehicles
+          .filter((vehicle) => !defaultIds.has(vehicle.id))
+          .map((vehicle) => ({ ...vehicle, kind: vehicle.kind ?? (vehicle.id.startsWith("marketing") ? "MARKETING" : "DELIVERY") }))
+      ];
       setDeliveryVehicles(usableVehicles);
 
-      const savedRole = window.localStorage?.getItem(storageKeys.role) as RoleCode | null;
-      if (isRoleCode(savedRole)) setRole(savedRole);
+      const savedRoleValue = window.localStorage?.getItem(storageKeys.role);
+      const migratedRole = savedRoleValue === "ADMIN_OWNER" ? "ADMIN" : savedRoleValue === "SALES_DELIVERY" ? "DELIVERY" : savedRoleValue;
+      if (isRoleCode(migratedRole)) setRole(migratedRole);
       const savedVehicle = window.localStorage?.getItem(storageKeys.deliveryVehicle);
       if (savedVehicle && usableVehicles.some((vehicle) => vehicle.id === savedVehicle)) {
         setActiveDeliveryVehicleId(savedVehicle);
       }
       const savedSession = window.localStorage?.getItem(storageKeys.authSession);
       if (savedSession) {
-        const parsedSession = JSON.parse(savedSession) as AuthSession;
-        setSession(parsedSession);
-        setRole(parsedSession.role);
-        if (parsedSession.deliveryVehicleId && usableVehicles.some((vehicle) => vehicle.id === parsedSession.deliveryVehicleId)) {
-          setActiveDeliveryVehicleId(parsedSession.deliveryVehicleId);
+        const parsedSession = JSON.parse(savedSession) as Omit<AuthSession, "role"> & { role: RoleCode | "ADMIN_OWNER" | "SALES_DELIVERY" };
+        const migratedSessionRole: RoleCode = parsedSession.role === "ADMIN_OWNER" ? "ADMIN" : parsedSession.role === "SALES_DELIVERY" ? "DELIVERY" : parsedSession.role;
+        if (!isRoleCode(migratedSessionRole)) throw new Error("Unsupported saved role");
+        const migratedSession: AuthSession = { ...parsedSession, role: migratedSessionRole };
+        setSession(migratedSession);
+        setRole(migratedSession.role);
+        if (migratedSession.deliveryVehicleId && usableVehicles.some((vehicle) => vehicle.id === migratedSession.deliveryVehicleId)) {
+          setActiveDeliveryVehicleId(migratedSession.deliveryVehicleId);
         }
       }
     } catch {
@@ -77,9 +88,19 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   const deliveryCredentials = useMemo(
     () =>
-      deliveryVehicles.map((vehicle, index) => ({
+      deliveryVehicles.filter((vehicle) => vehicle.kind !== "MARKETING").map((vehicle, index) => ({
         username: `${process.env.NEXT_PUBLIC_DELIVERY_USERNAME_PREFIX ?? "delivery"}${String(index + 1).padStart(3, "0")}`,
         password: `${process.env.NEXT_PUBLIC_DELIVERY_PASSWORD_PREFIX ?? "delivery"}${String(index + 1).padStart(3, "0")}`,
+        vehicle
+      })),
+    [deliveryVehicles]
+  );
+
+  const marketingCredentials = useMemo(
+    () =>
+      deliveryVehicles.filter((vehicle) => vehicle.kind === "MARKETING").map((vehicle, index) => ({
+        username: `${process.env.NEXT_PUBLIC_MARKETING_USERNAME_PREFIX ?? "marketing"}${String(index + 1).padStart(3, "0")}`,
+        password: `${process.env.NEXT_PUBLIC_MARKETING_PASSWORD_PREFIX ?? "marketing"}${String(index + 1).padStart(3, "0")}`,
         vehicle
       })),
     [deliveryVehicles]
@@ -114,8 +135,26 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     if (username === ownerUsername && password === ownerAccessKey) {
       persistSession({
         username,
-        displayName: "Owner",
-        role: "ADMIN_OWNER"
+        displayName: "Admin",
+        role: "ADMIN"
+      });
+      return { ok: true };
+    }
+
+    const backOfficeUsername = (process.env.NEXT_PUBLIC_BACK_OFFICE_USERNAME ?? "backoffice001").trim().toLowerCase();
+    const backOfficePassword = process.env.NEXT_PUBLIC_BACK_OFFICE_PASSWORD ?? "backoffice001";
+    if (username === backOfficeUsername && password === backOfficePassword) {
+      persistSession({ username, displayName: "Back Office", role: "BACK_OFFICE" });
+      return { ok: true };
+    }
+
+    const marketingCredential = marketingCredentials.find((credential) => credential.username === username && credential.password === password);
+    if (marketingCredential) {
+      persistSession({
+        username,
+        displayName: marketingCredential.vehicle.driverName || marketingCredential.vehicle.number,
+        role: "MARKETING",
+        deliveryVehicleId: marketingCredential.vehicle.id
       });
       return { ok: true };
     }
@@ -125,7 +164,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       persistSession({
         username,
         displayName: deliveryCredential.vehicle.driverName || deliveryCredential.vehicle.number,
-        role: "SALES_DELIVERY",
+        role: "DELIVERY",
         deliveryVehicleId: deliveryCredential.vehicle.id
       });
       return { ok: true };
@@ -139,13 +178,13 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   }
 
   function changeRole(nextRole: RoleCode) {
-    if (session && session.role !== "ADMIN_OWNER") return;
+    if (session && session.role !== "ADMIN") return;
     setRole(nextRole);
     writeLocalStore(storageKeys.role, nextRole);
   }
 
   function changeDeliveryVehicle(vehicleId: string) {
-    if (session?.role === "SALES_DELIVERY" && session.deliveryVehicleId !== vehicleId) return;
+    if ((session?.role === "DELIVERY" || session?.role === "MARKETING") && session.deliveryVehicleId !== vehicleId) return;
     setActiveDeliveryVehicleId(vehicleId);
     writeLocalStore(storageKeys.deliveryVehicle, vehicleId);
   }
@@ -164,7 +203,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       id: `delivery-${Date.now()}`,
       number: `Delivery ${nextNumber}`,
       driverName: `Delivery ${nextNumber}`,
-      driverPhone: ""
+      driverPhone: "",
+      kind: "DELIVERY"
     };
     persistVehicles([...deliveryVehicles, nextVehicle]);
   }

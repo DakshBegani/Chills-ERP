@@ -13,7 +13,7 @@ export function PaymentsWorkspace() {
   const normalizedInvoices = useMemo(
     () => {
       const normalized = invoices.map(normalizeInvoice);
-      return role === "SALES_DELIVERY" ? normalized.filter((invoice) => invoice.assignedVehicleId === activeDeliveryVehicleId) : normalized;
+      return role === "DELIVERY" ? normalized.filter((invoice) => invoice.assignedVehicleId === activeDeliveryVehicleId) : normalized;
     },
     [activeDeliveryVehicleId, invoices, role]
   );

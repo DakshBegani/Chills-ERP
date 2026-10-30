@@ -1,4 +1,4 @@
-import { RouteOrderCategoryWorkspace } from "@/components/orders/RouteOrderBuilderWorkspace";
+import { redirect } from "next/navigation";
 
 type OrderCategoryPageProps = {
   params: Promise<{ categoryId: string }>;
@@ -6,5 +6,5 @@ type OrderCategoryPageProps = {
 
 export default async function OrderCategoryPage({ params }: OrderCategoryPageProps) {
   const { categoryId } = await params;
-  return <RouteOrderCategoryWorkspace categoryId={categoryId} />;
+  redirect(`/items/${categoryId.toLowerCase().replaceAll("_", "-")}`);
 }

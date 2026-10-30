@@ -1,122 +1,101 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import type { Route } from "next";
+import { useMemo } from "react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
-import { InvoicePreview } from "@/components/InvoicePreview";
-import { MobileActionBar } from "@/components/MobileActionBar";
 import { copy } from "@/lib/content";
-import { downloadInvoiceExcel } from "@/lib/invoice-export";
 import { normalizeInvoice } from "@/lib/local-erp";
 
 export function InvoiceWorkspace() {
-  const router = useRouter();
   const { role, activeDeliveryVehicleId } = useActiveRole();
-  const { invoices, isLoaded } = useErpStore();
-  const normalizedInvoices = useMemo(() => invoices.map(normalizeInvoice), [invoices]);
-  const scopedInvoices = useMemo(
-    () => role === "SALES_DELIVERY" ? normalizedInvoices.filter((invoice) => invoice.assignedVehicleId === activeDeliveryVehicleId) : normalizedInvoices,
-    [activeDeliveryVehicleId, normalizedInvoices, role]
+  const { orders, invoices, isLoaded } = useErpStore();
+
+  const unbilledOrders = useMemo(
+    () => orders.filter((order) => {
+      const isInScope = role !== "DELIVERY" || order.assignedVehicleId === activeDeliveryVehicleId;
+      return isInScope && order.status !== "BILLED";
+    }),
+    [activeDeliveryVehicleId, orders, role]
   );
-  const [invoiceId, setInvoiceId] = useState(scopedInvoices[0]?.id ?? "");
-  const [smsStatus, setSmsStatus] = useState("");
-  const [isSendingSms, setIsSendingSms] = useState(false);
-  const selectedInvoice = useMemo(() => scopedInvoices.find((invoice) => invoice.id === invoiceId) ?? scopedInvoices[0], [invoiceId, scopedInvoices]);
 
-  useEffect(() => {
-    if (!scopedInvoices.length) {
-      setInvoiceId("");
-      return;
-    }
-    if (!scopedInvoices.some((invoice) => invoice.id === invoiceId)) {
-      setInvoiceId(scopedInvoices[0].id);
-    }
-  }, [invoiceId, scopedInvoices]);
-
-  function printInvoice() {
-    window.print();
-  }
-
-  function copyWhatsAppText() {
-    if (!selectedInvoice) return;
-    const text = `Chills ERP Invoice ${selectedInvoice.invoiceNumber}%0AParty: ${selectedInvoice.partyName}%0AAmount: ₹${selectedInvoice.totalAmount.toLocaleString("en-IN")}`;
-    navigator.clipboard?.writeText(decodeURIComponent(text));
-  }
-
-  function downloadExcel() {
-    if (!selectedInvoice) return;
-    downloadInvoiceExcel(selectedInvoice);
-  }
-
-  async function sendInvoiceSms() {
-    if (!selectedInvoice || isSendingSms) return;
-
-    setIsSendingSms(true);
-    setSmsStatus(copy.invoices.smsSending);
-
-    try {
-      const response = await fetch(`/api/invoices/${encodeURIComponent(selectedInvoice.id)}/sms`, { method: "POST" });
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-
-      if (!response.ok) {
-        throw new Error(body?.error ?? "Unable to send SMS.");
-      }
-
-      setSmsStatus(copy.invoices.smsSent);
-    } catch (error) {
-      setSmsStatus(error instanceof Error ? error.message : "Unable to send SMS.");
-    } finally {
-      setIsSendingSms(false);
-    }
-  }
+  const generatedInvoices = useMemo(() => {
+    const normalized = invoices.map(normalizeInvoice);
+    return role === "DELIVERY"
+      ? normalized.filter((invoice) => invoice.assignedVehicleId === activeDeliveryVehicleId)
+      : normalized;
+  }, [activeDeliveryVehicleId, invoices, role]);
 
   return (
     <>
-      <header className="page-header hero-panel no-print">
+      <header className="page-header hero-panel">
         <div>
-          <p className="eyebrow">{copy.invoices.eyebrow}</p>
+          <p className="eyebrow">Invoice Queue</p>
           <h1>{copy.invoices.title}</h1>
         </div>
-        <button className="button primary glow" onClick={printInvoice} disabled={!selectedInvoice}>
-          {copy.invoices.print}
-        </button>
+        <Link className="button primary glow" href="/delivery/invoice/new">
+          Generate Invoice
+        </Link>
       </header>
 
       {!isLoaded ? (
         <div className="panel empty-state">{copy.invoices.loading}</div>
-      ) : selectedInvoice ? (
-        <section className="grid content-grid invoice-workspace">
-          <div>
-            <div className="field no-print" style={{ marginBottom: 14 }}>
-              <label>{copy.invoices.selectInvoice}</label>
-              <select value={selectedInvoice.id} onChange={(event) => setInvoiceId(event.target.value)}>
-                {scopedInvoices.map((invoice) => (
-                  <option key={invoice.id} value={invoice.id}>
-                    {invoice.invoiceNumber} - {invoice.partyName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <InvoicePreview invoice={selectedInvoice} />
-          </div>
-          <aside className="panel glass-panel no-print">
-            <h2>{copy.invoices.actions}</h2>
-            <div className="action-list">
-              <button className="button primary" onClick={() => router.push(`/invoices/${selectedInvoice.id}/edit`)}>Edit Invoice</button>
-              <button className="button primary" onClick={printInvoice}>{copy.invoices.print}</button>
-              <button className="button secondary" onClick={downloadExcel}>{copy.invoices.downloadExcel}</button>
-              <button className="button secondary" onClick={copyWhatsAppText}>{copy.invoices.share}</button>
-              <button className="button secondary" onClick={sendInvoiceSms} disabled={isSendingSms || !selectedInvoice.phone}>{copy.invoices.sendSms}</button>
-              {smsStatus ? <p className="form-helper">{smsStatus}</p> : null}
-            </div>
-          </aside>
-        </section>
       ) : (
-        <div className="panel empty-state">{copy.invoices.noInvoices}</div>
-      )}
+        <section className="grid invoice-queue-grid">
+          <article className="panel elevated">
+            <div className="section-toolbar invoice-queue-heading">
+              <div>
+                <p className="eyebrow">Action required</p>
+                <h2>Needs Invoice</h2>
+              </div>
+              <span className="queue-count">{unbilledOrders.length}</span>
+            </div>
 
-      <MobileActionBar secondary={copy.invoices.sendSms} primary={copy.invoices.print} onSecondary={sendInvoiceSms} onPrimary={printInvoice} />
+            {unbilledOrders.length ? (
+              <div className="order-card-list">
+                {unbilledOrders.map((order) => (
+                  <Link href={`/order-details/${order.id}` as Route} className="active-order-card" key={order.id}>
+                    <div className="active-order-main">
+                      <strong>{order.partyName}</strong>
+                      <span className={`status status-${order.status.toLowerCase()}`}>{order.status}</span>
+                    </div>
+                    <strong className="active-order-price">₹{order.totalAmount.toLocaleString("en-IN")}</strong>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="table-empty">All orders have been invoiced.</div>
+            )}
+          </article>
+
+          <article className="panel elevated">
+            <div className="section-toolbar invoice-queue-heading">
+              <div>
+                <p className="eyebrow">Completed documents</p>
+                <h2>Generated Invoices</h2>
+              </div>
+              <span className="queue-count">{generatedInvoices.length}</span>
+            </div>
+
+            {generatedInvoices.length ? (
+              <div className="order-card-list">
+                {generatedInvoices.map((invoice) => (
+                  <Link href={`/invoices/${invoice.id}/edit` as Route} className="active-order-card" key={invoice.id}>
+                    <div className="active-order-main">
+                      <strong>{invoice.partyName}</strong>
+                      <span className="status status-billed">Billed</span>
+                    </div>
+                    <strong className="active-order-price">₹{invoice.totalAmount.toLocaleString("en-IN")}</strong>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="table-empty">{copy.invoices.noInvoices}</div>
+            )}
+          </article>
+        </section>
+      )}
     </>
   );
 }

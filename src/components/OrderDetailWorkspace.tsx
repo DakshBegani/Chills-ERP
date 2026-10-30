@@ -29,7 +29,7 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
   const [message, setMessage] = useState("");
   const isDeliveryMode = mode === "delivery";
   const isBilled = order?.status === "BILLED";
-  const backHref = mode === "dispatch" ? "/dispatch" : mode === "delivery" ? "/delivery" : "/orders";
+  const backHref = mode === "dispatch" ? "/dispatch" : "/orders";
 
   useEffect(() => {
     async function loadOrder() {
@@ -93,7 +93,9 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
       ...order,
       items: order.items.map((item) => {
         if (item.sku !== sku) return item;
-        const nextValue = Math.max(0, value || 0);
+        const nextValue = key === "deliveredBoxes"
+          ? Math.min(item.boxes, Math.max(0, value || 0))
+          : Math.max(0, value || 0);
         const nextItem = { ...item, [key]: nextValue };
         if (key === "deliveredBoxes" && nextItem.returnedBoxes > nextValue) {
           nextItem.returnedBoxes = nextValue;
@@ -106,35 +108,6 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
     });
   }
 
-  async function saveDelivery() {
-    if (!order || isSaving) return;
-    if (order.status === "BILLED") {
-      const existingInvoice = invoices.find((invoice) => invoice.orderId === order.id || invoice.orderNumber === order.orderNumber);
-      router.push(existingInvoice ? `/invoices/${existingInvoice.id}/edit` : "/invoices");
-      return;
-    }
-    const deliveredItems = billableItemsFromDeliveredItems(order.items);
-    const shortages = stockShortages(stock, order.assignedVehicleId, deliveredItems);
-    if (shortages.length) {
-      setMessage(`Not enough stock for ${shortages[0].productName}. Available ${shortages[0].available}, delivery needs ${shortages[0].required}.`);
-      return;
-    }
-    setIsSaving(true);
-    setMessage("Confirming delivery and updating stock...");
-    const shouldDeductStock = order.status !== "DELIVERED";
-    const nextStock = shouldDeductStock ? deductStockForInvoice(stock, order.assignedVehicleId, deliveredItems) : stock;
-    try {
-      if (shouldDeductStock) await saveStock(nextStock);
-      await patchOrder({ items: order.items, status: "DELIVERED" });
-      setMessage("Delivery confirmed. Vehicle stock has been updated.");
-    } catch (error) {
-      if (shouldDeductStock) await saveStock(stock).catch(() => undefined);
-      setMessage(error instanceof Error ? error.message : "Could not save delivery quantities.");
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
   async function generateInvoice() {
     if (!order || isSaving) return;
     if (order.status === "BILLED") {
@@ -143,14 +116,9 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
       return;
     }
 
-    if (order.status !== "DELIVERED") {
-      setMessage("Confirm the delivery first, then generate the invoice.");
-      return;
-    }
-
     const deliveredItems = billableItemsFromDeliveredItems(order.items);
     if (!deliveredItems.length) {
-      setMessage("No billable boxes left after returns. Save delivery without generating a bill.");
+      setMessage("Set at least one billable box before generating the invoice.");
       return;
     }
 
@@ -162,6 +130,8 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
 
     const invoice = createInvoiceFromOrder({ ...order, items: deliveredItems, totalAmount: deliveredTotal }, invoices);
     const billedOrder = { ...order, items: order.items, status: "BILLED" as const };
+    const shouldDeductStock = order.status !== "DELIVERED";
+    const nextStock = shouldDeductStock ? deductStockForInvoice(stock, order.assignedVehicleId, deliveredItems) : stock;
 
     const nextOrders = orders.map((item) => (item.id === order.id ? billedOrder : item));
     setIsSaving(true);
@@ -170,10 +140,12 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
     setOrders(nextOrders);
 
     try {
+      if (shouldDeductStock) await saveStock(nextStock);
       await saveInvoice(invoice);
       await patchOrder({ items: order.items, status: "BILLED" });
       router.push(`/invoices/${invoice.id}/edit`);
     } catch (error) {
+      if (shouldDeductStock) await saveStock(stock).catch(() => undefined);
       setOrder(order);
       setOrders(orders);
       setMessage(error instanceof Error ? error.message : "Could not generate invoice.");
@@ -190,33 +162,23 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
   }
 
   return (
-    <>
+    <div className="order-details-page">
       <header className="detail-hero">
         <div>
           <Link className="detail-back-link" href={backHref}>{copy.common.back}</Link>
-          <p className="eyebrow">{mode === "delivery" ? copy.delivery.eyebrow : mode === "dispatch" ? copy.dispatch.eyebrow : copy.orders.eyebrow}</p>
-          <h1>{order.orderNumber}</h1>
-          <p>{order.partyName}</p>
-        </div>
-        <div className="detail-hero-metrics">
-          <span>{copy.orders.vehicle}<strong>{order.assignedVehicleNumber ?? copy.common.missing}</strong></span>
-          <span>{copy.orders.beat}<strong>{order.routeCode}</strong></span>
-          <span>{copy.orders.totalItems}<strong>{order.items.length}</strong></span>
-          <span>{isDeliveryMode ? copy.delivery.deliveredValue : copy.invoices.amount}<strong>₹{(isDeliveryMode ? deliveredTotal : order.totalAmount).toLocaleString("en-IN")}</strong></span>
+          {!isDeliveryMode ? <p className="eyebrow">{mode === "dispatch" ? copy.dispatch.eyebrow : copy.orders.eyebrow}</p> : null}
+          <h1>{order.partyName}</h1>
+          <div className="order-reference-row">
+            <p>{order.orderNumber}</p>
+            <span className={`status status-${order.status.toLowerCase()}`}>{order.status}</span>
+          </div>
         </div>
       </header>
 
       {message ? <div className="detail-toast">{message}</div> : null}
 
-      <section className="detail-grid">
+      <section className="detail-grid detail-grid-single">
         <article className="detail-panel detail-primary-panel">
-          <div className="section-toolbar">
-            <div>
-              <p className="eyebrow">{copy.orders.partyDetails}</p>
-              <h2>{order.partyName}</h2>
-            </div>
-            <span className="status">{order.status}</span>
-          </div>
           <div className="detail-stat-grid">
             <span>{copy.orders.phone}<strong>{order.phone || copy.common.missing}</strong></span>
             <span>{copy.orders.deliveryPerson}<strong>{order.assignedDeliveryPersonName ?? copy.common.missing}</strong></span>
@@ -224,61 +186,59 @@ export function OrderDetailWorkspace({ id, mode }: OrderDetailWorkspaceProps) {
             <span>{copy.orders.beat}<strong>{order.routeCode}</strong></span>
           </div>
         </article>
-
-        <aside className="detail-panel dark-detail-panel">
-          <p className="eyebrow">{copy.common.nextAction}</p>
-          <h2>{isDeliveryMode ? copy.delivery.detailActionTitle : copy.orders.detailActionTitle}</h2>
-          <div className="detail-actions">
-            {isDeliveryMode ? (
-              <>
-                <button className="button secondary" onClick={saveDelivery} disabled={isSaving || order.status === "DELIVERED"}>
-                  {isBilled ? "Edit Invoice" : order.status === "DELIVERED" ? "Delivery Confirmed" : isSaving ? copy.common.loading : "Confirm Delivery"}
-                </button>
-                <button className="button primary glow" onClick={generateInvoice} disabled={isSaving}>{isSaving ? copy.common.loading : isBilled ? "Edit Invoice" : "Generate Invoice"}</button>
-              </>
-            ) : (
-              <button className="button primary glow" onClick={() => router.push(`/delivery/${order.id}`)}>
-                {isBilled ? "View Delivery & Invoice" : "Update Delivery"}
-              </button>
-            )}
-          </div>
-        </aside>
       </section>
 
-      <section className="detail-panel">
+      <section className="detail-panel order-items-panel">
         <div className="section-toolbar">
           <h2>{copy.orders.itemLines}</h2>
-          <strong>₹{order.totalAmount.toLocaleString("en-IN")}</strong>
         </div>
         <div className="detail-line-list">
-          {order.items.map((item) => (
-            <article className="detail-line-card" key={item.sku}>
-              <div>
-                <strong>{item.productName}</strong>
-                <span>{displayPackSize(item)}</span>
-              </div>
-              <span>{item.boxes} {copy.orders.totalBoxes}</span>
-              <span>₹{item.rate.toLocaleString("en-IN")} {copy.common.perBox}</span>
-              <b>₹{item.lineTotal.toLocaleString("en-IN")}</b>
-              {isDeliveryMode ? (
-                <div className="delivery-edit-grid">
-                  <label>
-                    {copy.delivery.deliveredBoxes}
-                    <input disabled={isBilled} value={item.deliveredBoxes} inputMode="numeric" onChange={(event) => updateDelivered(item.sku, "deliveredBoxes", Number(event.target.value))} />
-                  </label>
-                  <label>
-                    {copy.delivery.returnedBoxes}
-                    <input disabled={isBilled} value={item.returnedBoxes} inputMode="numeric" onChange={(event) => updateDelivered(item.sku, "returnedBoxes", Number(event.target.value))} />
-                  </label>
-                  <span className="net-delivery-note">
-                    {copy.delivery.billableBoxes}: <strong>{Math.max(0, item.deliveredBoxes - item.returnedBoxes)}</strong>
-                  </span>
+          {order.items.map((item) => {
+            const billableBoxes = Math.max(0, item.deliveredBoxes - item.returnedBoxes);
+
+            if (isDeliveryMode) {
+              return (
+                <article className="delivery-product-row" key={item.sku}>
+                  <div className="delivery-product-name">
+                    <strong>{item.productName}</strong>
+                    <span>
+                      {displayPackSize(item)} · ₹{item.rate.toLocaleString("en-IN")} {copy.common.perBox} · <b>₹{roundMoney(item.rate * billableBoxes).toLocaleString("en-IN")}</b>
+                    </span>
+                  </div>
+                  <div className="quantity-stepper" aria-label={`${item.productName} delivered boxes`}>
+                    <button type="button" disabled={isBilled || item.deliveredBoxes <= 0} onClick={() => updateDelivered(item.sku, "deliveredBoxes", item.deliveredBoxes - 1)} aria-label={`Decrease ${item.productName}`}>−</button>
+                    <input disabled={isBilled} value={item.deliveredBoxes} inputMode="numeric" onChange={(event) => updateDelivered(item.sku, "deliveredBoxes", Number(event.target.value))} aria-label={`${item.productName} quantity`} />
+                    <button type="button" disabled={isBilled || item.deliveredBoxes >= item.boxes} onClick={() => updateDelivered(item.sku, "deliveredBoxes", item.deliveredBoxes + 1)} aria-label={`Increase ${item.productName}`}>+</button>
+                  </div>
+                </article>
+              );
+            }
+
+            return (
+              <article className="detail-line-card" key={item.sku}>
+                <div>
+                  <strong>{item.productName}</strong>
+                  <span>{displayPackSize(item)}</span>
                 </div>
-              ) : null}
-            </article>
-          ))}
+                <span>{item.boxes} {copy.orders.totalBoxes}</span>
+                <span>₹{item.rate.toLocaleString("en-IN")} {copy.common.perBox}</span>
+                <b>₹{item.lineTotal.toLocaleString("en-IN")}</b>
+              </article>
+            );
+          })}
         </div>
+        {isDeliveryMode ? (
+          <div className="order-detail-actions">
+            <div className="order-detail-total">
+              <span>Total</span>
+              <strong>₹{deliveredTotal.toLocaleString("en-IN")}</strong>
+            </div>
+            <button className="button primary glow" onClick={generateInvoice} disabled={isSaving}>
+              {isSaving ? copy.common.loading : isBilled ? "Edit Invoice" : "Generate Invoice"}
+            </button>
+          </div>
+        ) : null}
       </section>
-    </>
+    </div>
   );
 }

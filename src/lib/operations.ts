@@ -7,14 +7,15 @@ export const deliveryUsers = [
 ];
 
 export const defaultVehicles: DeliveryVehicle[] = [
-  { id: "delivery-1", number: "Delivery 1", driverName: "Delivery 1", driverPhone: "7000988879" },
-  { id: "delivery-2", number: "Delivery 2", driverName: "Delivery 2", driverPhone: "7000988880" },
-  { id: "delivery-3", number: "Delivery 3", driverName: "Delivery 3", driverPhone: "7000988881" }
+  { id: "marketing-1", number: "Marketing 1", driverName: "Marketing 1", driverPhone: "7000988877", kind: "MARKETING" },
+  { id: "marketing-2", number: "Marketing 2", driverName: "Marketing 2", driverPhone: "7000988878", kind: "MARKETING" },
+  { id: "delivery-1", number: "Delivery 1", driverName: "Delivery 1", driverPhone: "7000988879", kind: "DELIVERY" },
+  { id: "delivery-2", number: "Delivery 2", driverName: "Delivery 2", driverPhone: "7000988880", kind: "DELIVERY" }
 ];
 
 export const vehicles = defaultVehicles;
 
-export const defaultDeliveryVehicleId = vehicles[0].id;
+export const defaultDeliveryVehicleId = vehicles.find((vehicle) => vehicle.kind === "DELIVERY")?.id ?? vehicles[0].id;
 
 export function deliveryUserForVehicle(vehicleId: string, vehicle?: DeliveryVehicle) {
   const savedUser = deliveryUsers.find((user) => user.vehicleId === vehicleId);

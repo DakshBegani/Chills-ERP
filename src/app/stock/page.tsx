@@ -10,7 +10,7 @@ export default function StockPage() {
   const { role, activeDeliveryVehicleId, deliveryVehicles } = useActiveRole();
   const { stock, isLoaded } = useErpStore();
   const { products } = useMasterData();
-  const visibleStock = role === "SALES_DELIVERY" ? stock.filter((item) => item.vehicleId === activeDeliveryVehicleId) : stock;
+  const visibleStock = role === "DELIVERY" ? stock.filter((item) => item.vehicleId === activeDeliveryVehicleId) : stock;
   const rows = visibleStock.map((item) => {
     const product = products.find((entry) => entry.sku === item.sku);
     const vehicle = deliveryVehicles.find((entry) => entry.id === item.vehicleId);

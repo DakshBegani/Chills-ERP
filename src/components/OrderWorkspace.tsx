@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { Route } from "next";
 import { useEffect, useMemo, useState } from "react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
@@ -34,10 +35,51 @@ function createDraftLine(sku = ""): DraftOrderLine {
   };
 }
 
+function OrderCardList({
+  orders,
+  invoices,
+  emptyText,
+  showSource = false
+}: {
+  orders: LocalOrder[];
+  invoices: ReturnType<typeof useErpStore>["invoices"];
+  emptyText: string;
+  showSource?: boolean;
+}) {
+  if (!orders.length) return <div className="table-empty">{emptyText}</div>;
+
+  return (
+    <div className="order-card-list">
+      {orders.map((order) => {
+        const invoice = invoices.find((item) => item.orderId === order.id || item.orderNumber === order.orderNumber);
+        const href = order.status === "BILLED" && invoice
+          ? `/invoices/${invoice.id}/edit`
+          : `/order-details/${order.id}`;
+
+        return (
+          <Link href={href as Route} className="active-order-card" key={order.id}>
+            <div className="active-order-main">
+              <strong>{order.partyName}</strong>
+              <span className={`status status-${order.status.toLowerCase()}`}>{order.status}</span>
+              {showSource ? (
+                <small className={`order-source source-${(order.source ?? "READY_STOCK").toLowerCase().replace("_", "-")}`}>
+                  {order.source === "MARKETING" ? "Marketing" : order.source === "BACK_OFFICE" ? "Back Office" : "Ready Stock"}
+                  {order.createdByName ? ` · ${order.createdByName}` : ""}
+                </small>
+              ) : null}
+            </div>
+            <strong className="active-order-price">₹{order.totalAmount.toLocaleString("en-IN")}</strong>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
 export function OrderWorkspace() {
   const { parties, products, productCategoryTiles, starterParty, starterProduct, isLoading: isMasterDataLoading } = useMasterData();
-  const { role, activeDeliveryVehicleId, deliveryVehicles } = useActiveRole();
-  const { orders, setOrders } = useErpStore();
+  const { role, session, activeDeliveryVehicleId, deliveryVehicles } = useActiveRole();
+  const { orders, invoices, setOrders } = useErpStore();
   const [isOpen, setIsOpen] = useState(false);
   const [partyNumber, setPartyNumber] = useState("");
   const [lines, setLines] = useState<DraftOrderLine[]>([]);
@@ -77,15 +119,24 @@ export function OrderWorkspace() {
   const previewTotal = recalculateOrder(previewItems);
   const totalBoxes = lines.reduce((total, line) => total + line.boxes, 0);
   const selectedCategory = productCategoryTiles.find((category) => category.id === selectedProductCategory) ?? productCategoryTiles[0];
-  const isSalesDelivery = role === "SALES_DELIVERY";
-  const effectiveAssignedVehicleId = isSalesDelivery ? activeDeliveryVehicleId : assignedVehicleId;
+  const isSalesDelivery = role === "DELIVERY";
+  const isMarketing = role === "MARKETING";
+  const isBackOfficeView = role === "BACK_OFFICE" || role === "ADMIN";
+  const effectiveAssignedVehicleId = isSalesDelivery || isMarketing ? activeDeliveryVehicleId : assignedVehicleId;
   const assignedVehicle = deliveryVehicles.find((vehicle) => vehicle.id === effectiveAssignedVehicleId) ?? deliveryVehicles[0];
   const assignedDeliveryPerson = assignedVehicle ? deliveryUserForVehicle(assignedVehicle.id, assignedVehicle) : null;
   const scopedOrders = orders.filter((order) => {
     if (isSalesDelivery) return order.assignedVehicleId === activeDeliveryVehicleId;
+    if (isMarketing) {
+      return order.source === "MARKETING" && (order.createdByUsername === session?.username || order.assignedVehicleId === activeDeliveryVehicleId);
+    }
     if (vehicleFilter === "ALL") return true;
     return order.assignedVehicleId === vehicleFilter;
   });
+  const pendingStatuses = new Set<LocalOrder["status"]>(["DRAFT", "CONFIRMED", "DISPATCHED"]);
+  const pendingMarketingOrders = scopedOrders.filter((order) => order.source === "MARKETING" && pendingStatuses.has(order.status));
+  const pendingReadyStockOrders = scopedOrders.filter((order) => order.source !== "MARKETING" && pendingStatuses.has(order.status));
+  const deliveredOrders = scopedOrders.filter((order) => order.status === "DELIVERED" || order.status === "BILLED");
 
   function saveOrder() {
     const items = previewItems;
@@ -100,6 +151,10 @@ export function OrderWorkspace() {
       routeCode: selectedParty.routeCode,
       assignedDeliveryPersonId: assignedDeliveryPerson.id,
       assignedDeliveryPersonName: assignedDeliveryPerson.name,
+      source: isMarketing ? "MARKETING" : isSalesDelivery ? "READY_STOCK" : "BACK_OFFICE",
+      createdByUsername: session?.username,
+      createdByName: session?.displayName,
+      submittedToBackOfficeAt: new Date().toISOString(),
       assignedVehicleId: assignedVehicle.id,
       assignedVehicleNumber: assignedVehicle.number,
       status: "CONFIRMED",
@@ -140,55 +195,50 @@ export function OrderWorkspace() {
     <>
       <header className="page-header hero-panel">
         <div>
-          <p className="eyebrow">{copy.orders.eyebrow}</p>
-          <h1>{copy.orders.title}</h1>
+          <p className="eyebrow">{isBackOfficeView ? "Back Office" : isMarketing ? "Marketing" : copy.orders.eyebrow}</p>
+          <h1>{isBackOfficeView ? "Order Desk" : isMarketing ? "Collected Orders" : copy.orders.title}</h1>
         </div>
-        <Link className="button primary glow" href="/orders/new">
-          {copy.orders.newOrder}
-        </Link>
+        {role !== "BACK_OFFICE" ? (
+          <Link className="button primary glow" href="/orders/new">
+            {isMarketing ? "Add Order" : copy.orders.newOrder}
+          </Link>
+        ) : null}
       </header>
 
-      <section className="grid content-grid table-first-layout">
-        <div className="panel elevated">
-          <div className="section-toolbar">
-            <h2>{copy.orders.activeOrders}</h2>
-            {!isSalesDelivery ? (
-              <div className="field compact-filter">
-                <label>{copy.orders.viewDelivery}</label>
-                <select value={vehicleFilter} onChange={(event) => setVehicleFilter(event.target.value)}>
-                  <option value="ALL">{copy.orders.allDeliveries}</option>
-                  {deliveryVehicles.map((vehicle) => (
-                    <option key={vehicle.id} value={vehicle.id}>
-                      {vehicle.number}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-          </div>
-          {scopedOrders.length ? (
-            <div className="order-card-list">
-              {scopedOrders.map((order) => (
-                <Link href={`/orders/${order.id}`} className="active-order-card" key={order.id}>
-                  <div className="active-order-main">
-                    <span>{order.orderNumber}</span>
-                    <strong>{order.partyName}</strong>
-                    <small>{order.routeCode} · {order.assignedVehicleNumber ?? copy.common.missing}</small>
-                  </div>
-                  <div className="active-order-meta">
-                    <span className={`status status-${order.status.toLowerCase()}`}>{order.status}</span>
-                    <strong>₹{order.totalAmount.toLocaleString("en-IN")}</strong>
-                    <small>{copy.common.viewDetails}</small>
-                  </div>
-                </Link>
-              ))}
+      {isBackOfficeView ? (
+        <section className="order-queue-stack">
+          <div className="panel elevated order-queue-panel">
+            <div className="section-toolbar">
+              <div><p className="eyebrow">Pending Order List</p><h2>Marketing</h2></div>
+              <span className="queue-count">{pendingMarketingOrders.length}</span>
             </div>
-          ) : (
-            <div className="table-empty">{copy.orders.noOrders}</div>
-          )}
-        </div>
-
-      </section>
+            <OrderCardList orders={pendingMarketingOrders} invoices={invoices} emptyText="No pending Marketing orders." showSource />
+          </div>
+          <div className="panel elevated order-queue-panel">
+            <div className="section-toolbar">
+              <div><p className="eyebrow">Pending Order List</p><h2>Ready Stock</h2></div>
+              <span className="queue-count">{pendingReadyStockOrders.length}</span>
+            </div>
+            <OrderCardList orders={pendingReadyStockOrders} invoices={invoices} emptyText="No pending Ready Stock orders." showSource />
+          </div>
+          <div className="panel elevated order-queue-panel">
+            <div className="section-toolbar">
+              <div><p className="eyebrow">Completed</p><h2>Delivered Order List</h2></div>
+              <span className="queue-count">{deliveredOrders.length}</span>
+            </div>
+            <OrderCardList orders={deliveredOrders} invoices={invoices} emptyText="No delivered orders yet." showSource />
+          </div>
+        </section>
+      ) : (
+        <section className="grid content-grid table-first-layout">
+          <div className="panel elevated">
+            <div className="section-toolbar">
+              <h2>{isMarketing ? "Orders sent to Back Office" : copy.orders.activeOrders}</h2>
+            </div>
+            <OrderCardList orders={scopedOrders} invoices={invoices} emptyText={isMarketing ? "No Marketing orders collected yet." : copy.orders.noOrders} />
+          </div>
+        </section>
+      )}
 
       {isOpen ? (
         <div className="modal-backdrop" role="dialog" aria-modal="true">

@@ -16,11 +16,11 @@ export function DeliveryWorkspace() {
   const activeVehicle = deliveryVehicles.find((vehicle) => vehicle.id === activeDeliveryVehicleId) ?? deliveryVehicles[0];
   const stockForVehicle = stock.filter((item) => item.vehicleId === activeDeliveryVehicleId);
   const stockBoxes = stockForVehicle.reduce((sum, item) => sum + item.boxes, 0);
-  const isOwnerView = role === "ADMIN_OWNER";
+  const isOwnerView = role === "ADMIN";
   const deliveryOrders = orders.filter((order) => {
     const isDeliveryStatus = order.status === "CONFIRMED" || order.status === "DISPATCHED" || order.status === "DELIVERED" || order.status === "BILLED";
     if (!isDeliveryStatus) return false;
-    if (role !== "SALES_DELIVERY") return true;
+    if (role !== "DELIVERY") return true;
     return order.assignedVehicleId === activeDeliveryVehicleId;
   });
   const fleetRows = deliveryVehicles.map((vehicle) => {
@@ -44,7 +44,7 @@ export function DeliveryWorkspace() {
       router.push(invoice ? `/invoices/${invoice.id}/edit` : "/invoices");
       return;
     }
-    router.push(`/delivery/${order.id}`);
+    router.push(`/order-details/${order.id}`);
   }
 
   return (

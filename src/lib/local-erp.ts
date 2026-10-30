@@ -28,6 +28,10 @@ export type LocalOrder = {
   assignedVehicleNumber?: string;
   assignedDeliveryPersonId?: string;
   assignedDeliveryPersonName?: string;
+  source?: "MARKETING" | "READY_STOCK" | "BACK_OFFICE";
+  createdByUsername?: string;
+  createdByName?: string;
+  submittedToBackOfficeAt?: string;
   status: "DRAFT" | "CONFIRMED" | "DISPATCHED" | "DELIVERED" | "BILLED";
   createdAt: string;
   items: LocalOrderItem[];
@@ -83,6 +87,7 @@ export type DeliveryVehicle = {
   number: string;
   driverName: string;
   driverPhone: string;
+  kind?: "DELIVERY" | "MARKETING";
 };
 
 export type DeliveryInvoiceDraft = {

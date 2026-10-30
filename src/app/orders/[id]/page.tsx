@@ -1,4 +1,4 @@
-import { OrderDetailWorkspace } from "@/components/OrderDetailWorkspace";
+import { redirect } from "next/navigation";
 
 type OrderDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -6,5 +6,5 @@ type OrderDetailPageProps = {
 
 export default async function OrderDetailPage({ params }: OrderDetailPageProps) {
   const { id } = await params;
-  return <OrderDetailWorkspace id={id} mode="order" />;
+  redirect(`/order-details/${id}`);
 }

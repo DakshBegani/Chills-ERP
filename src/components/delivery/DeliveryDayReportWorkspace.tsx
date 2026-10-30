@@ -24,7 +24,7 @@ export function DeliveryDayReportWorkspace() {
     <>
       <header className="detail-hero mobile-invoice-hero">
         <div>
-          <button className="detail-back-link" onClick={() => router.push("/delivery")}>Back</button>
+          <button className="detail-back-link" onClick={() => router.push("/orders")}>Back</button>
           <p className="eyebrow">End of Day</p>
           <h1>Daily Delivery Report</h1>
           <p>{new Date().toLocaleDateString("en-IN", { dateStyle: "full" })}</p>
