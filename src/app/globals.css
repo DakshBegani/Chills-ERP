@@ -4911,13 +4911,13 @@ tr:last-child td {
 .login-page {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
-  gap: 28px;
-  align-items: center;
+  grid-template-columns: minmax(0, 440px);
+  justify-content: center;
+  align-content: center;
+  gap: 18px;
   padding: clamp(18px, 4vw, 54px);
 }
 
-.login-brand-panel,
 .login-form-panel {
   border: 1px solid var(--line);
   background:
@@ -4926,33 +4926,17 @@ tr:last-child td {
   box-shadow: var(--shadow-xl);
 }
 
-.login-brand-panel {
-  min-height: min(760px, calc(100vh - 72px));
-  padding: clamp(24px, 5vw, 64px);
-  border-radius: 8px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.login-brand-panel h1 {
-  margin: 14px 0 16px;
-  font-size: clamp(44px, 8vw, 92px);
-  max-width: 820px;
-}
-
-.login-brand-panel > p:not(.eyebrow) {
-  max-width: 620px;
-  color: var(--muted);
-  font-size: 18px;
+.login-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 100%;
 }
 
 .login-logo-shell {
-  width: 148px;
-  height: 88px;
+  width: clamp(150px, 32vw, 210px);
+  height: clamp(88px, 18vw, 122px);
   display: grid;
   place-items: center;
-  margin-bottom: 26px;
 }
 
 .login-logo-shell img {
@@ -4995,12 +4979,8 @@ tr:last-child td {
 
 @media (max-width: 860px) {
   .login-page {
-    grid-template-columns: 1fr;
-    align-items: start;
-  }
-
-  .login-brand-panel {
-    min-height: auto;
+    align-content: center;
+    padding: 18px;
   }
 }
 

@@ -26,13 +26,11 @@ export default function LoginPage() {
 
   return (
     <main className="login-page">
-      <section className="login-brand-panel">
+      <div className="login-brand-mark">
         <span className="login-logo-shell">
           <img src="/brand/chills-logo.png" alt="Chills Amore logo" />
         </span>
-        <p className="eyebrow">{copy.auth.loginEyebrow}</p>
-        <h1>{copy.auth.loginTitle}</h1>
-      </section>
+      </div>
 
       <form className="login-form-panel" onSubmit={submitLogin}>
         <p className="eyebrow">{copy.auth.loginAction}</p>
