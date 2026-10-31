@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
+  ArrowLeft,
   Boxes,
   ClipboardList,
   CreditCard,
@@ -40,6 +41,25 @@ const navIcons = {
   reports: BarChart3,
   settings: Settings
 };
+
+function pageTitleForPath(pathname: string, fallback: string) {
+  if (pathname === "/orders/new/items" || pathname === "/items") return "Choose Items";
+  if (pathname.startsWith("/items/")) return "Choose Products";
+  if (pathname === "/orders/new") return "Create Order";
+  if (pathname.startsWith("/orders/")) return "Order Details";
+  if (pathname.startsWith("/order-details/")) return "Order Details";
+  if (pathname.startsWith("/dispatch/")) return "Dispatch Details";
+  if (pathname.startsWith("/invoices/") && pathname.endsWith("/edit")) return "Edit Invoice";
+  if (pathname.startsWith("/payments/")) return "Payment Details";
+  if (pathname.startsWith("/parties/")) return "Party Details";
+  if (pathname.startsWith("/delivery/stock/edit")) return "Edit Stock";
+  if (pathname === "/delivery/stock") return "Stock";
+  if (pathname === "/delivery/invoice/new") return "Create Invoice";
+  if (pathname === "/delivery/item-picker") return "Choose Items";
+  if (pathname === "/delivery/report") return "Daily Delivery Report";
+  if (pathname.startsWith("/delivery/")) return "Delivery Details";
+  return fallback;
+}
 
 function canOpenPath(pathname: string, visibleNav: ReturnType<typeof visibleNavForRole>, role: RoleCode) {
   if (pathname === "/") return true;
@@ -96,6 +116,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ? "reports"
         : null;
   const activeItem = visibleItems.find((item) => item.href === pathname || item.key === activeNavKey) ?? visibleItems[0];
+  const isDashboard = pathname === "/";
+  const pageTitle = pageTitleForPath(pathname, activeItem?.label ?? copy.app.name);
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -158,11 +180,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
       <main className="main-shell">
         <div className="top-command-bar">
-          <button className="mobile-menu-button" onClick={() => setIsMobileMenuOpen(true)} aria-label={copy.nav.openMenu}>
-            <Menu size={20} aria-hidden="true" />
-          </button>
+          {isDashboard ? (
+            <button className="mobile-menu-button" onClick={() => setIsMobileMenuOpen(true)} aria-label={copy.nav.openMenu}>
+              <Menu size={20} aria-hidden="true" />
+            </button>
+          ) : (
+            <button className="mobile-menu-button" onClick={() => router.back()} aria-label="Go back">
+              <ArrowLeft size={20} aria-hidden="true" />
+            </button>
+          )}
           <div className="top-command-title">
-            <strong>{activeItem?.label ?? copy.app.name}</strong>
+            <strong>{pageTitle}</strong>
           </div>
           <img className="top-brand-mark" src="/brand/chills-logo.png" alt="" aria-hidden="true" />
         </div>

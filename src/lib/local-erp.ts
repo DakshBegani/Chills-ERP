@@ -127,6 +127,7 @@ export const storageKeys = {
   invoices: "chills.local.invoices",
   stock: "chills.local.stock",
   deliveryInvoiceDraft: "chills.local.deliveryInvoiceDraft",
+  deliveryStockDraft: "chills.local.deliveryStockDraft",
   orderDraft: "chills.local.orderDraft",
   deliveryVehicles: "chills.local.deliveryVehicles",
   role: "chills.local.role",

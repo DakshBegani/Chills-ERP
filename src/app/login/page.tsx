@@ -30,11 +30,10 @@ export default function LoginPage() {
         <span className="login-logo-shell">
           <img src="/brand/chills-logo.png" alt="Chills Amore logo" />
         </span>
+        <h1>{copy.auth.signIn}</h1>
       </div>
 
       <form className="login-form-panel" onSubmit={submitLogin}>
-        <p className="eyebrow">{copy.auth.loginAction}</p>
-        <h2>{copy.auth.signIn}</h2>
         <div className="field">
           <label>{copy.auth.username}</label>
           <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" placeholder="Enter username" />

@@ -33,7 +33,6 @@ export const copy = {
     loginEyebrow: "Chills Secure Entry",
     loginTitle: "Sign in to Chills ERP",
     loginDescription: "Access billing, delivery, stock, and collections from one secure workspace.",
-    loginAction: "Login",
     signIn: "Sign In",
     username: "Username",
     password: "Password"

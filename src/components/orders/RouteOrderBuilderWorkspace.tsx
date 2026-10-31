@@ -435,9 +435,9 @@ export function RouteOrderCategoryWorkspace({ categoryId }: { categoryId: string
           ))}
         </nav>
 
-        <div className="field product-search-field">
-          <label>{copy.orders.searchProduct}</label>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={copy.orders.searchProductPlaceholder} />
+        <div className="product-search-field compact-product-search">
+          <Search size={17} aria-hidden="true" />
+          <input aria-label="Search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" />
         </div>
 
         <div className="product-catalog-grid">
