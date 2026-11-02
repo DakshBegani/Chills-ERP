@@ -1,29 +1,12 @@
 import { NextRequest } from "next/server";
-import { Prisma } from "@prisma/client";
-import { jsonData } from "@/lib/api-response";
+import type { DailyVehicleReport as DbReport } from "@prisma/client";
+import { jsonData, jsonError } from "@/lib/api-response";
 import { prisma } from "@/lib/db";
-import { localDateKey } from "@/lib/daily-reports";
+import { localDateKey, OdometerStage, StageStatus } from "@/lib/daily-reports";
 import { createId } from "@/lib/id";
-import { storageKeys } from "@/lib/local-erp";
+import { requireRole, requireSession } from "@/lib/auth/guard";
 
-type ReportSession = {
-  username: string;
-  role: "ADMIN" | "BACK_OFFICE" | "DELIVERY" | "MARKETING";
-  deliveryVehicleId?: string;
-};
-
-function reportSession(request: NextRequest) {
-  const rawSession = request.cookies.get(storageKeys.authSession)?.value;
-  if (!rawSession) return null;
-  try {
-    const parsed = JSON.parse(decodeURIComponent(rawSession)) as ReportSession;
-    return parsed?.username && parsed?.role ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function accessError(status: 401 | 403, message: string) {
+function fail(status: number, message: string) {
   return jsonData({ message }, { status });
 }
 
@@ -32,171 +15,221 @@ function reportDate(value?: string | null) {
   return new Date(`${key}T00:00:00.000Z`);
 }
 
-type DbDailyVehicleReport = {
-  id: string;
-  reportDate: Date;
-  username: string;
-  displayName: string;
-  roleCode: string;
-  vehicleId: string;
-  vehicleName: string;
-  openingOdometer: Prisma.Decimal;
-  closingOdometer: Prisma.Decimal | null;
-  openingImageData: string | null;
-  closingImageData: string | null;
-  status: string;
-  verificationNote: string | null;
-  verifiedByUsername: string | null;
-  verifiedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-};
+/** Placeholder sent instead of the photo itself; photos are loaded only when someone opens them. */
+const STORED = "stored";
 
-function serialize(report: DbDailyVehicleReport) {
+function serialize(report: DbReport, includeImages = false) {
   return {
-    ...report,
+    id: report.id,
     reportDate: report.reportDate.toISOString().slice(0, 10),
+    username: report.username,
+    displayName: report.displayName,
+    roleCode: report.roleCode,
+    vehicleId: report.vehicleId,
+    vehicleName: report.vehicleName,
     openingOdometer: report.openingOdometer.toNumber(),
     closingOdometer: report.closingOdometer?.toNumber() ?? null,
+    openingImageData: report.openingImageData ? (includeImages ? report.openingImageData : STORED) : null,
+    closingImageData: report.closingImageData ? (includeImages ? report.closingImageData : STORED) : null,
+    status: report.status,
+    openingStatus: report.openingStatus as StageStatus,
+    openingNote: report.openingNote,
+    openingVerifiedByUsername: report.openingVerifiedByUsername,
+    openingVerifiedAt: report.openingVerifiedAt?.toISOString() ?? null,
+    closingStatus: report.closingStatus as StageStatus,
+    closingNote: report.closingNote,
+    closingVerifiedByUsername: report.closingVerifiedByUsername,
+    closingVerifiedAt: report.closingVerifiedAt?.toISOString() ?? null,
+    verificationNote: report.verificationNote,
+    verifiedByUsername: report.verifiedByUsername,
     verifiedAt: report.verifiedAt?.toISOString() ?? null,
     createdAt: report.createdAt.toISOString(),
     updatedAt: report.updatedAt.toISOString()
   };
 }
 
-export async function GET(request: NextRequest) {
-  if (!reportSession(request)) return accessError(401, "Sign in to view daily reports.");
-  const date = reportDate(request.nextUrl.searchParams.get("date"));
-  const reports = await prisma.$queryRaw<DbDailyVehicleReport[]>(Prisma.sql`
-    SELECT
-      "id", "reportDate", "username", "displayName", "roleCode", "vehicleId", "vehicleName",
-      "openingOdometer", "closingOdometer", "openingImageData", "closingImageData", "status",
-      "verificationNote", "verifiedByUsername", "verifiedAt", "createdAt", "updatedAt"
-    FROM "daily_vehicle_reports"
-    WHERE "reportDate" = ${date}::date
-    ORDER BY "roleCode" ASC, "vehicleName" ASC
-  `);
-  return jsonData(reports.map(serialize));
+/** One overall status kept for older screens and filters. */
+function overallStatus(opening: string, closing: string) {
+  if (opening === "CORRECTION_REQUIRED" || closing === "CORRECTION_REQUIRED") return "CORRECTION_REQUIRED";
+  if (opening === "VERIFIED" && closing === "VERIFIED") return "VERIFIED";
+  if (opening === "PENDING" || closing === "PENDING") return "AWAITING_VERIFICATION";
+  return "OPENING_SUBMITTED";
 }
 
-function validImageData(value: unknown) {
-  if (value == null || value === "") return null;
+function validImage(value: unknown) {
   if (typeof value !== "string" || value.length > 1_500_000 || !/^data:image\/(?:jpeg|png|webp);base64,/i.test(value)) {
-    throw new Error("Odometer evidence must be a JPEG, PNG, or WebP image under 1 MB.");
+    throw Object.assign(new Error("Take a clear photo of the odometer (JPEG, under 1 MB)."), { status: 400 });
   }
   return value;
 }
 
-export async function POST(request: NextRequest) {
-  const session = reportSession(request);
-  if (!session) return accessError(401, "Sign in to submit daily readings.");
-  if (!(["MARKETING", "DELIVERY"] as const).includes(session.role as "MARKETING" | "DELIVERY")) {
-    return accessError(403, "Only field profiles can submit odometer readings.");
-  }
-  const body = (await request.json()) as {
-    date?: string;
-    username: string;
-    displayName: string;
-    roleCode: string;
-    vehicleId: string;
-    vehicleName: string;
-    openingOdometer: number;
-    closingOdometer?: number | null;
-    openingImageData?: string | null;
-    closingImageData?: string | null;
-  };
-  const date = reportDate(body.date);
-  if (body.username !== session.username || (session.deliveryVehicleId && body.vehicleId !== session.deliveryVehicleId)) {
-    return accessError(403, "Readings must match the signed-in employee and vehicle.");
-  }
-  const openingOdometer = Math.max(0, Number(body.openingOdometer) || 0);
-  const closingValue = body.closingOdometer == null ? null : Math.max(0, Number(body.closingOdometer) || 0);
-  const closingOdometer = closingValue != null && closingValue >= openingOdometer ? closingValue : null;
-  let openingImageData: string | null;
-  let closingImageData: string | null;
+export async function GET(request: NextRequest) {
   try {
-    openingImageData = validImageData(body.openingImageData);
-    closingImageData = validImageData(body.closingImageData);
+    return await handleGet(request);
   } catch (error) {
-    return jsonData({ message: error instanceof Error ? error.message : "Invalid odometer evidence." }, { status: 400 });
+    return jsonError(error);
   }
-  if (!openingImageData) return jsonData({ message: "Opening odometer photo is required." }, { status: 400 });
-  if (closingOdometer != null && !closingImageData) return jsonData({ message: "Closing odometer photo is required." }, { status: 400 });
-  const status = closingOdometer != null && closingImageData ? "AWAITING_VERIFICATION" : "OPENING_SUBMITTED";
-
-  const [saved] = await prisma.$queryRaw<DbDailyVehicleReport[]>(Prisma.sql`
-    INSERT INTO "daily_vehicle_reports" (
-      "id", "reportDate", "username", "displayName", "roleCode", "vehicleId", "vehicleName",
-      "openingOdometer", "closingOdometer", "openingImageData", "closingImageData", "status",
-      "verificationNote", "verifiedByUsername", "verifiedAt", "createdAt", "updatedAt"
-    ) VALUES (
-      ${createId("daily-report")}, ${date}::date, ${body.username}, ${body.displayName}, ${body.roleCode},
-      ${body.vehicleId}, ${body.vehicleName}, ${openingOdometer}, ${closingOdometer},
-      ${openingImageData}, ${closingImageData}, ${status}, NULL, NULL, NULL, NOW(), NOW()
-    )
-    ON CONFLICT ("reportDate", "username") DO UPDATE SET
-      "displayName" = EXCLUDED."displayName",
-      "roleCode" = EXCLUDED."roleCode",
-      "vehicleId" = EXCLUDED."vehicleId",
-      "vehicleName" = EXCLUDED."vehicleName",
-      "openingOdometer" = EXCLUDED."openingOdometer",
-      "closingOdometer" = EXCLUDED."closingOdometer",
-      "openingImageData" = EXCLUDED."openingImageData",
-      "closingImageData" = EXCLUDED."closingImageData",
-      "status" = EXCLUDED."status",
-      "verificationNote" = NULL,
-      "verifiedByUsername" = NULL,
-      "verifiedAt" = NULL,
-      "updatedAt" = NOW()
-    RETURNING
-      "id", "reportDate", "username", "displayName", "roleCode", "vehicleId", "vehicleName",
-      "openingOdometer", "closingOdometer", "openingImageData", "closingImageData", "status",
-      "verificationNote", "verifiedByUsername", "verifiedAt", "createdAt", "updatedAt"
-  `);
-
-  return jsonData(serialize(saved));
 }
 
+async function handleGet(request: NextRequest) {
+  const session = await requireSession(request);
+  const params = request.nextUrl.searchParams;
+  // Field staff only ever see their own readings; verifiers see the whole day.
+  const isFieldStaff = session.role === "MARKETING" || session.role === "DELIVERY";
+
+  const id = params.get("id");
+  if (id) {
+    const report = await prisma.dailyVehicleReport.findUnique({ where: { id } });
+    if (!report) return fail(404, "Report not found.");
+    if (isFieldStaff && report.username !== session.username) return fail(404, "Report not found.");
+    return jsonData(serialize(report, true), { privateMaxAge: 30, staleWhileRevalidate: 300 });
+  }
+
+  const date = reportDate(params.get("date"));
+  const reports = await prisma.dailyVehicleReport.findMany({
+    where: { reportDate: date, ...(isFieldStaff ? { username: session.username } : {}) },
+    orderBy: [{ roleCode: "asc" }, { vehicleName: "asc" }],
+    // Only whether a photo exists is needed for the list.
+    omit: { openingImageData: true, closingImageData: true }
+  });
+  const withPhotoFlags = await prisma.$queryRaw<{ id: string; hasOpening: boolean; hasClosing: boolean }[]>`
+    SELECT "id", "openingImageData" IS NOT NULL AS "hasOpening", "closingImageData" IS NOT NULL AS "hasClosing"
+    FROM "daily_vehicle_reports" WHERE "reportDate" = ${date}::date
+  `;
+  const flags = new Map(withPhotoFlags.map((row) => [row.id, row]));
+  return jsonData(reports.map((report) => serialize({
+    ...report,
+    openingImageData: flags.get(report.id)?.hasOpening ? STORED : null,
+    closingImageData: flags.get(report.id)?.hasClosing ? STORED : null
+  })));
+}
+
+/**
+ * Field staff submit ONE stage at a time: the opening reading in the morning, the closing reading in the evening.
+ * Each stage goes straight to Back Office for verification.
+ * Body: { date, stage: "OPENING" | "CLOSING", reading, imageData, vehicleName }
+ *
+ * Who the reading belongs to is taken from the session, so a reading can never
+ * be filed under another employee or another vehicle.
+ */
+export async function POST(request: NextRequest) {
+  try {
+    const session = await requireRole(request, "MARKETING", "DELIVERY");
+
+    const body = (await request.json()) as {
+      date?: string;
+      stage: OdometerStage;
+      reading: number;
+      imageData: string;
+      vehicleName?: string;
+    };
+
+    const username = session.username;
+    const vehicleId = session.vehicleId;
+    if (!vehicleId) return fail(400, "Your account is not assigned to a vehicle. Ask the admin to set one.");
+
+    const reading = Number(body.reading);
+    if (!Number.isFinite(reading) || reading <= 0) return fail(400, "Enter the odometer reading.");
+    const imageData = validImage(body.imageData);
+    const date = reportDate(body.date);
+    const existing = await prisma.dailyVehicleReport.findUnique({
+      where: { reportDate_username: { reportDate: date, username } },
+      omit: { openingImageData: true, closingImageData: true }
+    });
+
+    if (body.stage === "OPENING") {
+      if (existing?.openingStatus === "VERIFIED") return fail(409, "Opening reading is already verified by Back Office.");
+      if (existing?.closingOdometer != null && reading > existing.closingOdometer.toNumber()) {
+        return fail(400, "Opening reading cannot be more than the closing reading.");
+      }
+      const closingStatus = existing?.closingStatus ?? "NOT_SUBMITTED";
+      const saved = await prisma.dailyVehicleReport.upsert({
+        where: { reportDate_username: { reportDate: date, username } },
+        create: {
+          id: createId("daily-report"),
+          reportDate: date,
+          username,
+          displayName: session.displayName,
+          roleCode: session.role,
+          vehicleId,
+          vehicleName: body.vehicleName ?? vehicleId,
+          openingOdometer: reading,
+          openingImageData: imageData,
+          openingStatus: "PENDING",
+          status: overallStatus("PENDING", "NOT_SUBMITTED")
+        },
+        update: {
+          openingOdometer: reading,
+          openingImageData: imageData,
+          openingStatus: "PENDING",
+          openingNote: null,
+          openingVerifiedByUsername: null,
+          openingVerifiedAt: null,
+          status: overallStatus("PENDING", closingStatus)
+        }
+      });
+      return jsonData(serialize(saved));
+    }
+
+    if (!existing || existing.openingStatus === "NOT_SUBMITTED") return fail(400, "Submit the opening reading first.");
+    if (existing.closingStatus === "VERIFIED") return fail(409, "Closing reading is already verified by Back Office.");
+    if (reading < existing.openingOdometer.toNumber()) return fail(400, "Closing reading cannot be lower than the opening reading.");
+    const saved = await prisma.dailyVehicleReport.update({
+      where: { id: existing.id },
+      data: {
+        closingOdometer: reading,
+        closingImageData: imageData,
+        closingStatus: "PENDING",
+        closingNote: null,
+        closingVerifiedByUsername: null,
+        closingVerifiedAt: null,
+        status: overallStatus(existing.openingStatus, "PENDING")
+      }
+    });
+    return jsonData(serialize(saved));
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+/**
+ * Back Office verifies (or sends back) the opening or the closing reading.
+ * Body: { id, stage, action, note }. The verifier is the signed-in user.
+ */
 export async function PATCH(request: NextRequest) {
-  const session = reportSession(request);
-  if (!session) return accessError(401, "Sign in to review daily readings.");
-  if (session.role !== "ADMIN" && session.role !== "BACK_OFFICE") {
-    return accessError(403, "Only Back Office or Admin can verify daily readings.");
-  }
-  const body = (await request.json()) as {
-    id?: string;
-    action?: "VERIFY" | "REQUEST_CORRECTION";
-    verifierUsername?: string;
-    note?: string;
-  };
-  if (!body.id || !body.verifierUsername || !body.action) {
-    return jsonData({ message: "Report, verifier, and action are required." }, { status: 400 });
-  }
-  if (body.verifierUsername !== session.username) return accessError(403, "Verifier must match the signed-in employee.");
-  if (body.action === "REQUEST_CORRECTION" && !body.note?.trim()) {
-    return jsonData({ message: "Add a correction reason." }, { status: 400 });
-  }
+  try {
+    const session = await requireRole(request, "ADMIN", "BACK_OFFICE");
 
-  const nextStatus = body.action === "VERIFY" ? "VERIFIED" : "CORRECTION_REQUIRED";
-  const [saved] = await prisma.$queryRaw<DbDailyVehicleReport[]>(Prisma.sql`
-    UPDATE "daily_vehicle_reports"
-    SET
-      "status" = ${nextStatus},
-      "verificationNote" = ${body.action === "VERIFY" ? null : body.note?.trim() ?? null},
-      "verifiedByUsername" = ${body.action === "VERIFY" ? body.verifierUsername : null},
-      "verifiedAt" = ${body.action === "VERIFY" ? new Date() : null},
-      "updatedAt" = NOW()
-    WHERE "id" = ${body.id}
-      AND "closingOdometer" IS NOT NULL
-      AND "openingImageData" IS NOT NULL
-      AND "closingImageData" IS NOT NULL
-      AND "status" IN ('AWAITING_VERIFICATION', 'CORRECTION_REQUIRED')
-    RETURNING
-      "id", "reportDate", "username", "displayName", "roleCode", "vehicleId", "vehicleName",
-      "openingOdometer", "closingOdometer", "openingImageData", "closingImageData", "status",
-      "verificationNote", "verifiedByUsername", "verifiedAt", "createdAt", "updatedAt"
-  `);
+    const body = (await request.json()) as { id?: string; stage?: OdometerStage; action?: "VERIFY" | "REQUEST_CORRECTION"; note?: string };
+    if (!body.id || !body.stage || !body.action) return fail(400, "Report, stage and action are required.");
+    if (body.action === "REQUEST_CORRECTION" && !body.note?.trim()) return fail(400, "Write what needs to be corrected.");
 
-  if (!saved) return jsonData({ message: "This report is not ready for verification." }, { status: 409 });
-  return jsonData(serialize(saved));
+    const report = await prisma.dailyVehicleReport.findUnique({ where: { id: body.id }, omit: { openingImageData: true, closingImageData: true } });
+    if (!report) return fail(404, "Report not found.");
+    const current = body.stage === "OPENING" ? report.openingStatus : report.closingStatus;
+    if (current !== "PENDING") return fail(409, "This reading is not waiting for verification.");
+
+    const next = body.action === "VERIFY" ? "VERIFIED" : "CORRECTION_REQUIRED";
+    const now = new Date();
+    const stageData = body.stage === "OPENING"
+      ? { openingStatus: next, openingNote: next === "VERIFIED" ? null : body.note!.trim(), openingVerifiedByUsername: next === "VERIFIED" ? session.username : null, openingVerifiedAt: next === "VERIFIED" ? now : null }
+      : { closingStatus: next, closingNote: next === "VERIFIED" ? null : body.note!.trim(), closingVerifiedByUsername: next === "VERIFIED" ? session.username : null, closingVerifiedAt: next === "VERIFIED" ? now : null };
+    const opening = body.stage === "OPENING" ? next : report.openingStatus;
+    const closing = body.stage === "CLOSING" ? next : report.closingStatus;
+    const status = overallStatus(opening, closing);
+
+    const saved = await prisma.dailyVehicleReport.update({
+      where: { id: report.id },
+      data: {
+        ...stageData,
+        status,
+        verificationNote: next === "VERIFIED" ? report.verificationNote : body.note!.trim(),
+        verifiedByUsername: status === "VERIFIED" ? session.username : null,
+        verifiedAt: status === "VERIFIED" ? now : null
+      }
+    });
+    return jsonData(serialize(saved));
+  } catch (error) {
+    return jsonError(error);
+  }
 }

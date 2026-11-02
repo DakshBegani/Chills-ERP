@@ -1,37 +1,74 @@
-import { NextRequest, NextResponse } from "next/server";
-import { jsonData } from "@/lib/api-response";
-import { applyPaymentToInvoice, PaymentMode } from "@/lib/local-erp";
-import { getInvoice, listInvoices, upsertLocalInvoice } from "@/lib/erp-db";
+import { NextRequest } from "next/server";
+import { jsonData, jsonError } from "@/lib/api-response";
+import { requirePermission } from "@/lib/auth/guard";
+import { prisma } from "@/lib/db";
+import { recordPayment } from "@/lib/erp-ops";
+import { PaymentMode } from "@/lib/local-erp";
 
 type PaymentBody = {
   invoiceId: string;
   amount: number;
   mode: PaymentMode;
   referenceNumber?: string;
-  collectedBy?: string;
+  account?: string;
   notes?: string;
+  /** Client-generated id so a retried request does not record the payment twice. */
+  paymentId?: string;
 };
 
-export async function GET() {
-  const invoices = await listInvoices();
-  return jsonData(invoices.flatMap((invoice) => invoice.payments.map((payment) => ({ ...payment, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, partyName: invoice.partyName }))), { privateMaxAge: 3, staleWhileRevalidate: 15 });
+const modeLabels = { CASH: "Cash", UPI: "UPI", BANK_TRANSFER: "Bank transfer", CHEQUE: "Cheque", OTHER: "Other" } as const;
+
+/** Latest payments, read straight from the payments table (not by loading every invoice). */
+export async function GET(request: NextRequest) {
+  try {
+    return await handleGet(request);
+  } catch (error) {
+    return jsonError(error);
+  }
 }
 
+async function handleGet(request: NextRequest) {
+  await requirePermission(request, "payments:manage");
+
+  const limit = Math.min(Math.max(Number(request.nextUrl.searchParams.get("limit") ?? 100), 1), 500);
+  const payments = await prisma.payment.findMany({
+    orderBy: { paymentDate: "desc" },
+    take: limit,
+    select: {
+      id: true,
+      paymentDate: true,
+      amount: true,
+      paymentMode: true,
+      referenceNumber: true,
+      account: true,
+      notes: true,
+      invoice: { select: { id: true, invoiceNumber: true, customerName: true } }
+    }
+  });
+  return jsonData(
+    payments.map((payment) => ({
+      id: payment.id,
+      date: payment.paymentDate.toISOString(),
+      amount: Number(payment.amount),
+      mode: modeLabels[payment.paymentMode],
+      referenceNumber: payment.referenceNumber ?? "",
+      account: payment.account ?? undefined,
+      notes: payment.notes ?? undefined,
+      invoiceId: payment.invoice?.id,
+      invoiceNumber: payment.invoice?.invoiceNumber,
+      partyName: payment.invoice?.customerName
+    })),
+    { privateMaxAge: 3, staleWhileRevalidate: 15 }
+  );
+}
+
+/** Records one payment against an invoice (append-only). */
 export async function POST(request: NextRequest) {
-  const body = (await request.json()) as PaymentBody;
-  const invoice = await getInvoice(body.invoiceId);
-
-  if (!invoice) {
-    return NextResponse.json({ message: "Invoice not found" }, { status: 404 });
+  try {
+    await requirePermission(request, "payments:manage");
+    const body = (await request.json()) as PaymentBody;
+    return jsonData(await recordPayment(body));
+  } catch (error) {
+    return jsonError(error);
   }
-
-  const nextInvoice = await upsertLocalInvoice(applyPaymentToInvoice(invoice, {
-    amount: body.amount,
-    mode: body.mode,
-    referenceNumber: body.referenceNumber ?? "",
-    collectedBy: body.collectedBy,
-    notes: body.notes
-  }));
-
-  return jsonData(nextInvoice);
 }

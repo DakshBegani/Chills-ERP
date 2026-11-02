@@ -2,100 +2,81 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { copy } from "@/lib/content";
-import { normalizeInvoice } from "@/lib/local-erp";
+import { invoiceDueAmount, normalizeInvoice } from "@/lib/local-erp";
+
+function money(value: number) {
+  return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
 
 export function InvoiceWorkspace() {
   const { role, activeDeliveryVehicleId } = useActiveRole();
-  const { orders, invoices, isLoaded } = useErpStore();
+  const { invoices, isLoaded } = useErpStore();
+  const [query, setQuery] = useState("");
+  const canCreate = role === "DELIVERY" || role === "ADMIN";
 
-  const unbilledOrders = useMemo(
-    () => orders.filter((order) => {
-      const isInScope = role !== "DELIVERY" || order.assignedVehicleId === activeDeliveryVehicleId;
-      return isInScope && order.status !== "BILLED";
-    }),
-    [activeDeliveryVehicleId, orders, role]
-  );
-
-  const generatedInvoices = useMemo(() => {
+  const visible = useMemo(() => {
     const normalized = invoices.map(normalizeInvoice);
-    return role === "DELIVERY"
-      ? normalized.filter((invoice) => invoice.assignedVehicleId === activeDeliveryVehicleId)
-      : normalized;
-  }, [activeDeliveryVehicleId, invoices, role]);
+    const scoped = role === "DELIVERY" ? normalized.filter((invoice) => invoice.assignedVehicleId === activeDeliveryVehicleId) : normalized;
+    const search = query.trim().toLowerCase();
+    return scoped
+      .filter((invoice) => !search || [invoice.partyName, invoice.invoiceNumber, invoice.phone].some((value) => value?.toLowerCase().includes(search)))
+      .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate));
+  }, [activeDeliveryVehicleId, invoices, query, role]);
+
+  const today = new Date().toDateString();
+  const todays = visible.filter((invoice) => new Date(invoice.invoiceDate).toDateString() === today);
+  const todaysTotal = todays.reduce((total, invoice) => total + invoice.totalAmount, 0);
 
   return (
     <>
-      <header className="page-header hero-panel">
+      <header className="page-header page-header-compact">
         <div>
-          <p className="eyebrow">Invoice Queue</p>
           <h1>{copy.invoices.title}</h1>
+          <p>{todays.length} today · {money(todaysTotal)}</p>
         </div>
-        <Link className="button primary glow" href="/delivery/invoice/new">
-          Generate Invoice
-        </Link>
+        {canCreate ? (
+          <Link className="button primary" href="/delivery/invoice/new">
+            New invoice
+          </Link>
+        ) : null}
       </header>
 
-      {!isLoaded ? (
-        <div className="panel empty-state">{copy.invoices.loading}</div>
-      ) : (
-        <section className="grid invoice-queue-grid">
-          <article className="panel elevated">
-            <div className="section-toolbar invoice-queue-heading">
-              <div>
-                <p className="eyebrow">Action required</p>
-                <h2>Needs Invoice</h2>
-              </div>
-              <span className="queue-count">{unbilledOrders.length}</span>
-            </div>
+      <div className="list-search">
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search party or invoice no." aria-label="Search invoices" />
+      </div>
 
-            {unbilledOrders.length ? (
-              <div className="order-card-list">
-                {unbilledOrders.map((order) => (
-                  <Link href={`/order-details/${order.id}` as Route} className="active-order-card" key={order.id}>
-                    <div className="active-order-main">
-                      <strong>{order.partyName}</strong>
-                      <span className={`status status-${order.status.toLowerCase()}`}>{order.status}</span>
-                    </div>
-                    <strong className="active-order-price">₹{order.totalAmount.toLocaleString("en-IN")}</strong>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <div className="table-empty">All orders have been invoiced.</div>
-            )}
-          </article>
-
-          <article className="panel elevated">
-            <div className="section-toolbar invoice-queue-heading">
-              <div>
-                <p className="eyebrow">Completed documents</p>
-                <h2>Generated Invoices</h2>
-              </div>
-              <span className="queue-count">{generatedInvoices.length}</span>
-            </div>
-
-            {generatedInvoices.length ? (
-              <div className="order-card-list">
-                {generatedInvoices.map((invoice) => (
-                  <Link href={`/invoices/${invoice.id}/edit` as Route} className="active-order-card" key={invoice.id}>
-                    <div className="active-order-main">
-                      <strong>{invoice.partyName}</strong>
-                      <span className="status status-billed">Billed</span>
-                    </div>
-                    <strong className="active-order-price">₹{invoice.totalAmount.toLocaleString("en-IN")}</strong>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <div className="table-empty">{copy.invoices.noInvoices}</div>
-            )}
-          </article>
-        </section>
-      )}
+      <section className="panel order-queue-panel">
+        {!isLoaded ? (
+          <div className="table-empty">{copy.invoices.loading}</div>
+        ) : visible.length ? (
+          <div className="order-card-list">
+            {visible.map((invoice) => {
+              const due = invoiceDueAmount(invoice);
+              return (
+                <Link href={`/invoices/${invoice.id}` as Route} className="active-order-card" key={invoice.id}>
+                  <div className="active-order-main">
+                    <strong>{invoice.partyName}</strong>
+                    <small className="active-order-meta">
+                      {invoice.invoiceNumber} · {new Date(invoice.invoiceDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                      {role !== "DELIVERY" && invoice.assignedVehicleNumber ? ` · ${invoice.assignedVehicleNumber}` : ""}
+                    </small>
+                  </div>
+                  <div className="active-order-side">
+                    <strong className="active-order-price">{money(invoice.totalAmount)}</strong>
+                    <span className={`status status-${due <= 0 ? "done" : invoice.paidAmount > 0 ? "assigned" : "new"}`}>{due <= 0 ? "Paid" : invoice.paidAmount > 0 ? `Due ${money(due)}` : "Unpaid"}</span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="table-empty">{query ? "No invoice matches this search." : copy.invoices.noInvoices}</div>
+        )}
+      </section>
     </>
   );
 }

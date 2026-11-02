@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { isRoleCode, RoleCode, permissionsFor } from "@/lib/access-control";
 import { DeliveryVehicle, storageKeys, writeLocalStore } from "@/lib/local-erp";
 import { defaultDeliveryVehicleId, defaultVehicles } from "@/lib/operations";
@@ -11,15 +11,19 @@ type AuthSession = {
   displayName: string;
   role: RoleCode;
   deliveryVehicleId?: string;
+  mustChangePassword?: boolean;
 };
+
+type LoginResult = { ok: boolean; message?: string; role?: RoleCode };
 
 type ActiveRoleContextValue = {
   role: RoleCode;
   permissions: ReturnType<typeof permissionsFor>;
   session: AuthSession | null;
   isAuthLoaded: boolean;
-  login: (username: string, password: string) => { ok: boolean; message?: string };
-  logout: () => void;
+  login: (username: string, password: string) => Promise<LoginResult>;
+  logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
   activeDeliveryVehicleId: string;
   deliveryVehicles: DeliveryVehicle[];
   changeRole: (role: RoleCode) => void;
@@ -39,13 +43,62 @@ export function useActiveRole() {
   return context;
 }
 
+type SessionPayload = {
+  session: {
+    username: string;
+    displayName: string;
+    role: string;
+    vehicleId: string | null;
+    mustChangePassword: boolean;
+  } | null;
+};
+
+function toAuthSession(payload: SessionPayload["session"]): AuthSession | null {
+  if (!payload || !isRoleCode(payload.role)) return null;
+  return {
+    username: payload.username,
+    displayName: payload.displayName,
+    role: payload.role,
+    deliveryVehicleId: payload.vehicleId ?? undefined,
+    mustChangePassword: payload.mustChangePassword
+  };
+}
+
 export function AppProviders({ children }: { children: React.ReactNode }) {
-  const [role, setRole] = useState<RoleCode>("ADMIN");
   const [session, setSession] = useState<AuthSession | null>(null);
+  // Admins can preview the app as another role. This is a view preference only;
+  // every server route re-derives the real role from the session cookie.
+  const [rolePreview, setRolePreview] = useState<RoleCode | null>(null);
   const [isAuthLoaded, setIsAuthLoaded] = useState(false);
   const [activeDeliveryVehicleId, setActiveDeliveryVehicleId] = useState(defaultDeliveryVehicleId);
   const [deliveryVehicles, setDeliveryVehicles] = useState<DeliveryVehicle[]>(defaultVehicles);
 
+  const role: RoleCode = session?.role === "ADMIN" && rolePreview ? rolePreview : session?.role ?? "MARKETING";
+
+  const applySession = useCallback((next: AuthSession | null) => {
+    setSession(next);
+    if (next?.role !== "ADMIN") setRolePreview(null);
+    if (next?.deliveryVehicleId) {
+      setActiveDeliveryVehicleId(next.deliveryVehicleId);
+      writeLocalStore(storageKeys.deliveryVehicle, next.deliveryVehicleId);
+    }
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const response = await fetch("/api/auth/session", { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) {
+        applySession(null);
+        return;
+      }
+      const payload = (await response.json()) as { data?: SessionPayload };
+      applySession(toAuthSession(payload.data?.session ?? null));
+    } catch {
+      applySession(null);
+    }
+  }, [applySession]);
+
+  // Vehicle list and the admin's role preview are local UI state; the session is not.
   useEffect(() => {
     try {
       const savedVehicles = window.localStorage?.getItem(storageKeys.deliveryVehicles);
@@ -60,127 +113,68 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       ];
       setDeliveryVehicles(usableVehicles);
 
-      const savedRoleValue = window.localStorage?.getItem(storageKeys.role);
-      const migratedRole = savedRoleValue === "ADMIN_OWNER" ? "ADMIN" : savedRoleValue === "SALES_DELIVERY" ? "DELIVERY" : savedRoleValue;
-      if (isRoleCode(migratedRole)) setRole(migratedRole);
       const savedVehicle = window.localStorage?.getItem(storageKeys.deliveryVehicle);
       if (savedVehicle && usableVehicles.some((vehicle) => vehicle.id === savedVehicle)) {
         setActiveDeliveryVehicleId(savedVehicle);
       }
-      const savedSession = window.localStorage?.getItem(storageKeys.authSession);
-      if (savedSession) {
-        const parsedSession = JSON.parse(savedSession) as Omit<AuthSession, "role"> & { role: RoleCode | "ADMIN_OWNER" | "SALES_DELIVERY" };
-        const migratedSessionRole: RoleCode = parsedSession.role === "ADMIN_OWNER" ? "ADMIN" : parsedSession.role === "SALES_DELIVERY" ? "DELIVERY" : parsedSession.role;
-        if (!isRoleCode(migratedSessionRole)) throw new Error("Unsupported saved role");
-        const migratedSession: AuthSession = { ...parsedSession, role: migratedSessionRole };
-        setSession(migratedSession);
-        setRole(migratedSession.role);
-        if (migratedSession.deliveryVehicleId && usableVehicles.some((vehicle) => vehicle.id === migratedSession.deliveryVehicleId)) {
-          setActiveDeliveryVehicleId(migratedSession.deliveryVehicleId);
-        }
-      }
     } catch {
-      // Storage is optional in local mode.
-    } finally {
-      setIsAuthLoaded(true);
+      // Browser storage is optional.
     }
   }, []);
 
-  const deliveryCredentials = useMemo(
-    () =>
-      deliveryVehicles.filter((vehicle) => vehicle.kind !== "MARKETING").map((vehicle, index) => ({
-        username: `${process.env.NEXT_PUBLIC_DELIVERY_USERNAME_PREFIX ?? "delivery"}${String(index + 1).padStart(3, "0")}`,
-        password: `${process.env.NEXT_PUBLIC_DELIVERY_PASSWORD_PREFIX ?? "delivery"}${String(index + 1).padStart(3, "0")}`,
-        vehicle
-      })),
-    [deliveryVehicles]
-  );
+  useEffect(() => {
+    let cancelled = false;
+    void refreshSession().finally(() => {
+      if (!cancelled) setIsAuthLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshSession]);
 
-  const marketingCredentials = useMemo(
-    () =>
-      deliveryVehicles.filter((vehicle) => vehicle.kind === "MARKETING").map((vehicle, index) => ({
-        username: `${process.env.NEXT_PUBLIC_MARKETING_USERNAME_PREFIX ?? "marketing"}${String(index + 1).padStart(3, "0")}`,
-        password: `${process.env.NEXT_PUBLIC_MARKETING_PASSWORD_PREFIX ?? "marketing"}${String(index + 1).padStart(3, "0")}`,
-        vehicle
-      })),
-    [deliveryVehicles]
-  );
+  const login = useCallback(
+    async (usernameInput: string, passwordInput: string): Promise<LoginResult> => {
+      try {
+        const response = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: usernameInput.trim(), password: passwordInput })
+        });
 
-  function persistSession(nextSession: AuthSession | null) {
-    setSession(nextSession);
-    if (nextSession) {
-      writeLocalStore(storageKeys.authSession, nextSession);
-      setRole(nextSession.role);
-      writeLocalStore(storageKeys.role, nextSession.role);
-      if (nextSession.deliveryVehicleId) {
-        setActiveDeliveryVehicleId(nextSession.deliveryVehicleId);
-        writeLocalStore(storageKeys.deliveryVehicle, nextSession.deliveryVehicleId);
+        const payload = (await response.json().catch(() => ({}))) as {
+          data?: SessionPayload["session"];
+          message?: string;
+        };
+
+        if (!response.ok) {
+          return { ok: false, message: payload.message ?? "Invalid username or password." };
+        }
+
+        const next = toAuthSession(payload.data ?? null);
+        if (!next) return { ok: false, message: "Your account role is not supported. Contact the admin." };
+
+        applySession(next);
+        return { ok: true, role: next.role };
+      } catch {
+        return { ok: false, message: "Could not reach the server. Check your connection." };
       }
-      return;
-    }
+    },
+    [applySession]
+  );
+
+  const logout = useCallback(async () => {
     try {
-      window.localStorage?.removeItem(storageKeys.authSession);
-      document.cookie = `${storageKeys.authSession}=; path=/; max-age=0; SameSite=Lax`;
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
     } catch {
-      // Storage cleanup is optional in local mode.
+      // The cookie is cleared locally either way; the server sweeps stale rows.
     }
-  }
-
-  function login(usernameInput: string, passwordInput: string) {
-    const username = usernameInput.trim().toLowerCase();
-    const password = passwordInput.trim();
-
-    const ownerUsername = (process.env.NEXT_PUBLIC_OWNER_USERNAME ?? "chillsicecream").trim().toLowerCase();
-    const ownerAccessKey = process.env.NEXT_PUBLIC_OWNER_ACCESS_KEY ?? "chills1978";
-    if (username === ownerUsername && password === ownerAccessKey) {
-      persistSession({
-        username,
-        displayName: "Admin",
-        role: "ADMIN"
-      });
-      return { ok: true };
-    }
-
-    const backOfficeUsername = (process.env.NEXT_PUBLIC_BACK_OFFICE_USERNAME ?? "backoffice001").trim().toLowerCase();
-    const backOfficePassword = process.env.NEXT_PUBLIC_BACK_OFFICE_PASSWORD ?? "backoffice001";
-    if (username === backOfficeUsername && password === backOfficePassword) {
-      persistSession({ username, displayName: "Back Office", role: "BACK_OFFICE" });
-      return { ok: true };
-    }
-
-    const marketingCredential = marketingCredentials.find((credential) => credential.username === username && credential.password === password);
-    if (marketingCredential) {
-      persistSession({
-        username,
-        displayName: marketingCredential.vehicle.driverName || marketingCredential.vehicle.number,
-        role: "MARKETING",
-        deliveryVehicleId: marketingCredential.vehicle.id
-      });
-      return { ok: true };
-    }
-
-    const deliveryCredential = deliveryCredentials.find((credential) => credential.username === username && credential.password === password);
-    if (deliveryCredential) {
-      persistSession({
-        username,
-        displayName: deliveryCredential.vehicle.driverName || deliveryCredential.vehicle.number,
-        role: "DELIVERY",
-        deliveryVehicleId: deliveryCredential.vehicle.id
-      });
-      return { ok: true };
-    }
-
-    return { ok: false, message: "Invalid username or password." };
-  }
-
-  function logout() {
-    persistSession(null);
-  }
+    applySession(null);
+  }, [applySession]);
 
   function changeRole(nextRole: RoleCode) {
-    if (session && session.role !== "ADMIN") return;
-    setRole(nextRole);
-    writeLocalStore(storageKeys.role, nextRole);
+    if (session?.role !== "ADMIN") return;
+    setRolePreview(nextRole === "ADMIN" ? null : nextRole);
   }
 
   function changeDeliveryVehicle(vehicleId: string) {
@@ -213,15 +207,18 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     persistVehicles(deliveryVehicles.map((vehicle) => (vehicle.id === vehicleId ? { ...vehicle, ...patch } : vehicle)));
   }
 
+  const permissions = useMemo(() => permissionsFor(role), [role]);
+
   return (
     <ActiveRoleContext.Provider
       value={{
         role,
-        permissions: permissionsFor(role),
+        permissions,
         session,
         isAuthLoaded,
         login,
         logout,
+        refreshSession,
         activeDeliveryVehicleId,
         deliveryVehicles,
         changeRole,

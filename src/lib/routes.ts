@@ -12,5 +12,6 @@ export const navItems = [
   { key: "returns", href: "/returns", label: copy.nav.returns },
   { key: "stock", href: "/stock", label: copy.nav.stock },
   { key: "reports", href: "/reports", label: copy.nav.reports },
+  { key: "analytics", href: "/analytics", label: copy.nav.analytics },
   { key: "settings", href: "/settings", label: copy.nav.settings }
 ] as const;

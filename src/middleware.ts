@@ -1,39 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
 
-function unauthorized() {
-  return new NextResponse("Staging access required.", {
-    status: 401,
-    headers: {
-      "Cache-Control": "no-store",
-      "WWW-Authenticate": 'Basic realm="Chills ERP Staging", charset="UTF-8"'
-    }
-  });
+const SESSION_COOKIE = "chills_session";
+
+/**
+ * Cheap edge gate: unauthenticated navigations are bounced to /login so the app
+ * shell never renders for a signed-out visitor.
+ *
+ * This only checks that a session cookie is *present*. It is deliberately not
+ * the security boundary — the cookie holds an opaque token that means nothing
+ * until a route handler or server component resolves it against the database
+ * (see src/lib/auth/session.ts). Prisma cannot run in the edge runtime, so real
+ * verification always happens server-side behind this.
+ */
+const PUBLIC_PATHS = [
+  "/login",
+  "/api/auth/login",
+  "/api/auth/session",
+  "/api/auth/logout",
+  // Probed by the load balancer, which has no session.
+  "/api/health"
+];
+
+function isPublic(pathname: string) {
+  return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 export function middleware(request: NextRequest) {
-  const expectedUsername = process.env.STAGING_BASIC_AUTH_USERNAME;
-  const expectedPassword = process.env.STAGING_BASIC_AUTH_PASSWORD;
+  const { pathname, search } = request.nextUrl;
 
-  if (!expectedUsername || !expectedPassword) return NextResponse.next();
+  if (isPublic(pathname)) return NextResponse.next();
 
-  const authorization = request.headers.get("authorization");
-  if (!authorization?.startsWith("Basic ")) return unauthorized();
+  const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
+  if (hasSession) return NextResponse.next();
 
-  try {
-    const decoded = atob(authorization.slice(6));
-    const separator = decoded.indexOf(":");
-    const username = separator >= 0 ? decoded.slice(0, separator) : "";
-    const password = separator >= 0 ? decoded.slice(separator + 1) : "";
-    if (username === expectedUsername && password === expectedPassword) {
-      return NextResponse.next();
-    }
-  } catch {
-    // Malformed authorization headers are handled as unauthorized.
+  // API callers get a status they can act on; page loads get redirected.
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { message: "Sign in to continue." },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
-  return unauthorized();
+  const loginUrl = new URL("/login", request.url);
+  if (pathname !== "/") loginUrl.searchParams.set("next", `${pathname}${search}`);
+  return NextResponse.redirect(loginUrl);
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|brand/).*)"]
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|brand/|downloads/|mobile-fallback/).*)"]
 };

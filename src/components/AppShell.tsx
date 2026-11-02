@@ -16,14 +16,19 @@ import {
   ReceiptText,
   RotateCcw,
   Settings,
+  TrendingUp,
+  LogOut,
   Menu,
   X,
   Truck,
   Users
 } from "lucide-react";
-import { RoleCode, visibleNavForRole } from "@/lib/access-control";
+import { RoleCode, roleLabels, visibleNavForRole } from "@/lib/access-control";
 import { useActiveRole } from "@/components/AppProviders";
 import { AddPartyButton } from "@/components/AddPartyButton";
+import { ChangePasswordGate } from "@/components/ChangePasswordGate";
+import { ConfirmationProvider, successMessages, useConfirm } from "@/components/Confirmation";
+import { useErpStore } from "@/components/ErpStoreProvider";
 import { copy } from "@/lib/content";
 import { navItems } from "@/lib/routes";
 
@@ -39,10 +44,13 @@ const navIcons = {
   returns: RotateCcw,
   stock: Boxes,
   reports: BarChart3,
+  analytics: TrendingUp,
   settings: Settings
 };
 
 function pageTitleForPath(pathname: string, fallback: string) {
+  if (pathname === "/counter") return "Enter Counter";
+  if (pathname === "/counter/outcome") return "Counter";
   if (pathname === "/orders/new/items" || pathname === "/items") return "Choose Items";
   if (pathname.startsWith("/items/")) return "Choose Products";
   if (pathname === "/orders/new") return "Create Order";
@@ -50,12 +58,12 @@ function pageTitleForPath(pathname: string, fallback: string) {
   if (pathname.startsWith("/order-details/")) return "Order Details";
   if (pathname.startsWith("/dispatch/")) return "Dispatch Details";
   if (pathname.startsWith("/invoices/") && pathname.endsWith("/edit")) return "Edit Invoice";
-  if (pathname.startsWith("/payments/")) return "Payment Details";
+  if (pathname.startsWith("/invoices/")) return "Invoice";
   if (pathname.startsWith("/parties/")) return "Party Details";
   if (pathname.startsWith("/delivery/stock/edit")) return "Edit Stock";
   if (pathname === "/delivery/stock") return "Stock";
   if (pathname === "/delivery/invoice/new") return "Create Invoice";
-  if (pathname === "/delivery/item-picker") return "Choose Items";
+  if (pathname.startsWith("/delivery/item-picker")) return "Choose Items";
   if (pathname === "/delivery/report") return "Daily Delivery Report";
   if (pathname.startsWith("/delivery/")) return "Delivery Details";
   return fallback;
@@ -64,6 +72,7 @@ function pageTitleForPath(pathname: string, fallback: string) {
 function canOpenPath(pathname: string, visibleNav: ReturnType<typeof visibleNavForRole>, role: RoleCode) {
   if (pathname === "/") return true;
   if (pathname.startsWith("/access")) return visibleNav.access;
+  if (pathname.startsWith("/counter")) return visibleNav.orders;
   if (pathname.startsWith("/orders")) return visibleNav.orders;
   if (pathname.startsWith("/order-details")) return visibleNav.orders;
   if (pathname.startsWith("/items")) return visibleNav.orders;
@@ -72,7 +81,7 @@ function canOpenPath(pathname: string, visibleNav: ReturnType<typeof visibleNavF
   if (pathname.startsWith("/delivery/invoice")) return visibleNav.invoices;
   if (pathname.startsWith("/delivery")) return visibleNav.orders;
   if (pathname.startsWith("/invoices")) return visibleNav.invoices;
-  if (pathname.startsWith("/payments")) return visibleNav.payments || role === "DELIVERY";
+  if (pathname.startsWith("/payments")) return visibleNav.payments || visibleNav.invoices;
   if (pathname.startsWith("/settings")) return visibleNav.settings;
   if (pathname.startsWith("/parties")) return visibleNav.parties;
   if (pathname.startsWith("/products")) return visibleNav.products;
@@ -80,11 +89,46 @@ function canOpenPath(pathname: string, visibleNav: ReturnType<typeof visibleNavF
   if (pathname.startsWith("/returns")) return visibleNav.returns;
   if (pathname.startsWith("/stock")) return visibleNav.stock;
   if (pathname.startsWith("/daily-report")) return visibleNav.reports;
+  if (pathname.startsWith("/analytics")) return visibleNav.analytics;
   if (pathname.startsWith("/reports")) return visibleNav.reports;
   return true;
 }
 
+/** Shows the confirmation for links that arrive with ?success=<key>, then removes the parameter. */
+function SuccessParamWatcher({ pathname }: { pathname: string }) {
+  const confirm = useConfirm();
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const message = successMessages[params.get("success") ?? ""];
+    if (!message) return;
+    confirm(message);
+    params.delete("success");
+    const cleanUrl = `${window.location.pathname}${params.size ? `?${params.toString()}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", cleanUrl);
+  }, [confirm, pathname]);
+  return null;
+}
+
+function LoadErrorBanner() {
+  const { loadError, refresh } = useErpStore();
+  if (!loadError) return null;
+  return (
+    <div className="load-error-banner" role="alert">
+      <span>Could not load the latest data. Check the internet connection.</span>
+      <button type="button" className="button secondary" onClick={() => void refresh()}>Retry</button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <ConfirmationProvider>
+      <AppShellFrame>{children}</AppShellFrame>
+    </ConfirmationProvider>
+  );
+}
+
+function AppShellFrame({ children }: { children: React.ReactNode }) {
   const { role, session, isAuthLoaded, logout } = useActiveRole();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const pathname = usePathname();
@@ -97,12 +141,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .filter((item) => visibleNav[item.key])
     .map((item) => {
       if (role === "DELIVERY" && item.key === "stock") return { ...item, href: "/delivery/stock" };
-      if ((role === "MARKETING" || role === "BACK_OFFICE" || role === "DELIVERY") && item.key === "reports") {
-        return { ...item, href: "/daily-report", label: "Daily Reports" };
+      if ((role === "MARKETING" || role === "DELIVERY") && item.key === "reports") {
+        return { ...item, href: "/daily-report", label: "My Daily Report" };
       }
+      if (role === "BACK_OFFICE" && item.key === "reports") {
+        return { ...item, href: "/daily-report", label: "Daily Stock Report" };
+      }
+      if (item.key === "dashboard") return { ...item, label: "Home" };
       return item;
     });
-  const activeNavKey = pathname.startsWith("/delivery/stock")
+  const activeNavKey = pathname.startsWith("/counter")
+    ? "orders"
+    : pathname.startsWith("/delivery/stock")
     ? "stock"
     : pathname.startsWith("/delivery/invoice")
       ? "invoices"
@@ -134,6 +184,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [isAuthLoaded, isLoginPage, router, session]);
 
+  async function signOut() {
+    await logout();
+    router.replace("/login");
+  }
+
   if (!isAuthLoaded) {
     return <div className="auth-loading">{copy.common.loading}</div>;
   }
@@ -144,6 +199,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!session) {
     return <div className="auth-loading">{copy.common.loading}</div>;
+  }
+
+  if (session.mustChangePassword) {
+    return <ChangePasswordGate />;
   }
 
   return (
@@ -161,8 +220,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="role-card">
           <label>{copy.auth.title}</label>
           <strong>{session.displayName}</strong>
-          <small>{role.replace("_", " ").toLowerCase()}</small>
-          <button type="button" className="sidebar-logout" onClick={logout}>Logout</button>
+          <small>{roleLabels[role]}</small>
+          <button type="button" className="sidebar-logout" onClick={signOut}>Logout</button>
         </div>
         <nav>
           {visibleItems.map((item) => {
@@ -194,13 +253,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <img className="top-brand-mark" src="/brand/chills-logo.png" alt="" aria-hidden="true" />
         </div>
-        {canOpenCurrentPage ? children : (
-          <div className="panel empty-state">
-            <p className="eyebrow">{copy.auth.title}</p>
-            <h1>Access restricted</h1>
-            <p>This profile cannot open this workflow. Sign in as Admin if you need full ERP access.</p>
-          </div>
-        )}
+        <SuccessParamWatcher pathname={pathname} />
+        <LoadErrorBanner />
+        {/*
+          Keyed on the path so React remounts it per navigation — that is what
+          re-runs the entry animation. Without the key the element persists and
+          each new screen would appear with no transition at all.
+        */}
+        <div className="route-view" key={pathname}>
+          {canOpenCurrentPage ? children : (
+            <div className="panel empty-state">
+              <p className="eyebrow">{copy.auth.title}</p>
+              <h1>Access restricted</h1>
+              <p>This profile cannot open this workflow. Sign in as Admin if you need full ERP access.</p>
+            </div>
+          )}
+        </div>
       </main>
       {isMobileMenuOpen ? (
         <div className="mobile-menu-backdrop" role="dialog" aria-modal="true">
@@ -222,10 +290,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="role-card mobile-role-card">
               <label>{copy.auth.title}</label>
               <strong>{session.displayName}</strong>
-              <small>{role.replace("_", " ").toLowerCase()}</small>
+              <small>{roleLabels[role]}</small>
             </div>
             {visibleNav.parties ? <AddPartyButton variant="primary" /> : null}
-            <button type="button" className="button secondary" onClick={logout}>Logout</button>
             <nav className="mobile-menu-list">
               {visibleItems.map((item) => {
                 const Icon = navIcons[item.key];
@@ -239,6 +306,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
             </nav>
+            <button type="button" className="button menu-logout" onClick={signOut}>
+              <LogOut size={18} aria-hidden="true" /> Log out
+            </button>
           </aside>
         </div>
       ) : null}

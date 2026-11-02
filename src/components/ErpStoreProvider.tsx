@@ -1,19 +1,41 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { DeliveryStockItem, LocalInvoice, LocalOrder, normalizeInvoice } from "@/lib/local-erp";
+import { useActiveRole } from "@/components/AppProviders";
+import { DeliveryStockItem, LocalInvoice, LocalOrder, normalizeInvoice, PaymentMode } from "@/lib/local-erp";
+import { createId } from "@/lib/id";
+
+type SaleInput = {
+  orderId?: string;
+  newOrder?: Pick<LocalOrder, "id" | "partyNumber" | "assignedVehicleId" | "assignedVehicleNumber" | "createdByUsername" | "createdByName">;
+  items: { sku: string; boxes: number }[];
+  vehicleId: string;
+  vehicleNumber?: string;
+  payment?: { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string; paymentId?: string };
+};
+
+type SaleResult = { order: LocalOrder | null; invoice: LocalInvoice | null; stock: DeliveryStockItem[]; alreadyBilled: boolean };
+
+type PaymentInput = { invoiceId: string; amount: number; mode: PaymentMode; account?: string; referenceNumber?: string };
 
 type ErpStore = {
   orders: LocalOrder[];
   invoices: LocalInvoice[];
   stock: DeliveryStockItem[];
   isLoaded: boolean;
+  loadError: string;
+  /** Re-reads orders, invoices and stock from the server (e.g. after another phone changed them). */
+  refresh: () => Promise<void>;
+  /** Local-only updates (no network). Every server write goes through one of the actions below. */
   setOrders: (orders: LocalOrder[]) => void;
   setInvoices: (invoices: LocalInvoice[]) => void;
-  setStock: (stock: DeliveryStockItem[]) => void;
   saveOrder: (order: LocalOrder) => Promise<LocalOrder>;
   saveInvoice: (invoice: LocalInvoice) => Promise<LocalInvoice>;
-  saveStock: (stock: DeliveryStockItem[]) => Promise<DeliveryStockItem[]>;
+  saveVehicleStock: (vehicleId: string, items: { sku: string; boxes: number }[]) => Promise<DeliveryStockItem[]>;
+  reloadVehicleStock: (vehicleId: string) => Promise<DeliveryStockItem[]>;
+  createSale: (input: SaleInput) => Promise<SaleResult>;
+  assignOrder: (orderId: string, vehicle: { id: string; number: string }) => Promise<LocalOrder>;
+  recordPayment: (input: PaymentInput) => Promise<LocalInvoice>;
 };
 
 const ErpStoreContext = createContext<ErpStore | null>(null);
@@ -24,196 +46,137 @@ type BootstrapPayload = {
   stock: DeliveryStockItem[];
 };
 
-let bootstrapPromise: Promise<BootstrapPayload> | null = null;
-
-function loadBootstrap() {
-  bootstrapPromise ??= fetch("/api/bootstrap")
-    .then(async (response) => {
-      if (!response.ok) throw new Error("ERP bootstrap request failed.");
-      const payload = (await response.json()) as { data: BootstrapPayload };
-      return payload.data;
-    })
-    .catch((error) => {
-      bootstrapPromise = null;
-      throw error;
-    });
-
-  return bootstrapPromise;
+async function readJson<T>(response: Response): Promise<T> {
+  const payload = (await response.json().catch(() => ({}))) as { data?: T; message?: string };
+  if (!response.ok) throw new Error(payload.message ?? `Request failed (${response.status}). Please try again.`);
+  return payload.data as T;
 }
 
-function changedRecords<T extends { id: string }>(previous: T[], next: T[]) {
-  const previousById = new Map(previous.map((item) => [item.id, item]));
-  return next.filter((item) => JSON.stringify(previousById.get(item.id)) !== JSON.stringify(item));
-}
-
-function hasDeletedRecords<T extends { id: string }>(previous: T[], next: T[]) {
-  const nextIds = new Set(next.map((item) => item.id));
-  return previous.some((item) => !nextIds.has(item.id));
-}
-
-function postJson(url: string, body: unknown) {
-  void fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    keepalive: true
-  });
-}
-
-async function postJsonForData<T>(url: string, body: unknown): Promise<T> {
-  const response = await fetch(url, {
+function postJson<T>(url: string, body: unknown) {
+  return fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
-  });
-  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
-  const payload = (await response.json()) as { data: T };
-  return payload.data;
+  }).then((response) => readJson<T>(response));
+}
+
+function upsertById<T extends { id: string }>(list: T[], record: T) {
+  return [record, ...list.filter((item) => item.id !== record.id)];
 }
 
 export function ErpStoreProvider({ children }: { children: React.ReactNode }) {
-  const [ordersState, setOrdersState] = useState<LocalOrder[]>([]);
-  const [invoicesState, setInvoicesState] = useState<LocalInvoice[]>([]);
-  const [stockState, setStockState] = useState<DeliveryStockItem[]>([]);
+  const { session, isAuthLoaded } = useActiveRole();
+  const [orders, setOrdersState] = useState<LocalOrder[]>([]);
+  const [invoices, setInvoicesState] = useState<LocalInvoice[]>([]);
+  const [stock, setStockState] = useState<DeliveryStockItem[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
-  const isHydratedRef = useRef(false);
-  const ordersRef = useRef<LocalOrder[]>([]);
-  const invoicesRef = useRef<LocalInvoice[]>([]);
-  const stockRef = useRef<DeliveryStockItem[]>([]);
+  const [loadError, setLoadError] = useState("");
+  const loadIdRef = useRef(0);
+
+  // Delivery phones only download their own vehicle; everyone else gets the shared (date-limited) view.
+  const scopeVehicleId = session?.role === "DELIVERY" ? session.deliveryVehicleId : undefined;
+  const bootstrapUrl = scopeVehicleId ? `/api/bootstrap?vehicleId=${encodeURIComponent(scopeVehicleId)}` : "/api/bootstrap";
+
+  const refresh = useCallback(async () => {
+    const loadId = ++loadIdRef.current;
+    try {
+      const payload = await fetch(bootstrapUrl, { cache: "no-store" }).then((response) => readJson<BootstrapPayload>(response));
+      if (loadId !== loadIdRef.current) return;
+      setOrdersState(payload.orders);
+      setInvoicesState(payload.invoices.map(normalizeInvoice));
+      setStockState(payload.stock);
+      setLoadError("");
+    } catch (error) {
+      if (loadId === loadIdRef.current) setLoadError(error instanceof Error ? error.message : "Could not load data.");
+    } finally {
+      if (loadId === loadIdRef.current) setIsLoaded(true);
+    }
+  }, [bootstrapUrl]);
 
   useEffect(() => {
-    async function loadLocalState() {
-      const payload = await loadBootstrap();
+    if (!isAuthLoaded || !session) return;
+    void refresh();
+  }, [isAuthLoaded, refresh, session]);
 
-      ordersRef.current = payload.orders;
-      invoicesRef.current = payload.invoices.map(normalizeInvoice);
-      stockRef.current = payload.stock;
-      setOrdersState(ordersRef.current);
-      setInvoicesState(invoicesRef.current);
-      setStockState(stockRef.current);
-      isHydratedRef.current = true;
-      setIsLoaded(true);
+  // Pick up changes made on other phones when the app comes back to the foreground.
+  useEffect(() => {
+    if (!session) return;
+    function onVisible() {
+      if (document.visibilityState === "visible") void refresh();
     }
-
-    void loadLocalState();
-  }, []);
-
-  const persistOrders = useCallback((nextOrders: LocalOrder[]) => {
-    const previousOrders = ordersRef.current;
-    ordersRef.current = nextOrders;
-    if (!isHydratedRef.current) return;
-
-    if (hasDeletedRecords(previousOrders, nextOrders)) {
-      postJson("/api/local/orders", { data: nextOrders });
-      return;
-    }
-
-    for (const order of changedRecords(previousOrders, nextOrders)) {
-      postJson("/api/orders", order);
-    }
-  }, []);
-
-  const persistInvoices = useCallback((nextInvoices: LocalInvoice[]) => {
-    const previousInvoices = invoicesRef.current;
-    invoicesRef.current = nextInvoices;
-    if (!isHydratedRef.current) return;
-
-    if (hasDeletedRecords(previousInvoices, nextInvoices)) {
-      postJson("/api/local/invoices", { data: nextInvoices });
-      return;
-    }
-
-    for (const invoice of changedRecords(previousInvoices, nextInvoices)) {
-      postJson("/api/invoices", invoice);
-    }
-  }, []);
-
-  const persistStock = useCallback((nextStock: DeliveryStockItem[]) => {
-    stockRef.current = nextStock;
-    if (!isHydratedRef.current) return;
-    postJson("/api/local/stock", { data: nextStock });
-  }, []);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh, session]);
 
   const saveOrder = useCallback(async (order: LocalOrder) => {
-    const previousOrders = ordersRef.current;
-    const optimisticOrders = [order, ...previousOrders.filter((item) => item.id !== order.id)];
-    ordersRef.current = optimisticOrders;
-    setOrdersState(optimisticOrders);
-
-    try {
-      const savedOrder = await postJsonForData<LocalOrder>("/api/orders", order);
-      const nextOrders = [savedOrder, ...ordersRef.current.filter((item) => item.id !== savedOrder.id)];
-      ordersRef.current = nextOrders;
-      setOrdersState(nextOrders);
-      return savedOrder;
-    } catch (error) {
-      ordersRef.current = previousOrders;
-      setOrdersState(previousOrders);
-      throw error;
-    }
+    const saved = await postJson<LocalOrder>("/api/orders", order);
+    setOrdersState((current) => upsertById(current, saved));
+    return saved;
   }, []);
 
   const saveInvoice = useCallback(async (invoice: LocalInvoice) => {
-    const normalizedInvoice = normalizeInvoice(invoice);
-    const previousInvoices = invoicesRef.current;
-    const optimisticInvoices = [normalizedInvoice, ...previousInvoices.filter((item) => item.id !== normalizedInvoice.id)];
-    invoicesRef.current = optimisticInvoices;
-    setInvoicesState(optimisticInvoices);
-
-    try {
-      const savedInvoice = normalizeInvoice(await postJsonForData<LocalInvoice>("/api/invoices", normalizedInvoice));
-      const nextInvoices = [savedInvoice, ...invoicesRef.current.filter((item) => item.id !== savedInvoice.id)];
-      invoicesRef.current = nextInvoices;
-      setInvoicesState(nextInvoices);
-      return savedInvoice;
-    } catch (error) {
-      invoicesRef.current = previousInvoices;
-      setInvoicesState(previousInvoices);
-      throw error;
-    }
+    const saved = normalizeInvoice(await postJson<LocalInvoice>("/api/invoices", normalizeInvoice(invoice)));
+    setInvoicesState((current) => upsertById(current, saved));
+    return saved;
   }, []);
 
-  const saveStock = useCallback(async (stock: DeliveryStockItem[]) => {
-    const previousStock = stockRef.current;
-    stockRef.current = stock;
-    setStockState(stock);
+  const replaceVehicleStock = useCallback((vehicleId: string, vehicleItems: DeliveryStockItem[]) => {
+    setStockState((current) => [...current.filter((item) => item.vehicleId !== vehicleId), ...vehicleItems]);
+  }, []);
 
-    try {
-      const savedStock = await postJsonForData<DeliveryStockItem[]>("/api/local/stock", { data: stock });
-      stockRef.current = savedStock;
-      setStockState(savedStock);
-      return savedStock;
-    } catch (error) {
-      stockRef.current = previousStock;
-      setStockState(previousStock);
-      throw error;
-    }
+  const saveVehicleStock = useCallback(async (vehicleId: string, items: { sku: string; boxes: number }[]) => {
+    const saved = await postJson<DeliveryStockItem[]>("/api/stock", { vehicleId, items });
+    replaceVehicleStock(vehicleId, saved);
+    return saved;
+  }, [replaceVehicleStock]);
+
+  const reloadVehicleStock = useCallback(async (vehicleId: string) => {
+    const saved = await fetch(`/api/stock?vehicleId=${encodeURIComponent(vehicleId)}`, { cache: "no-store" }).then((response) => readJson<DeliveryStockItem[]>(response));
+    replaceVehicleStock(vehicleId, saved);
+    return saved;
+  }, [replaceVehicleStock]);
+
+  const createSale = useCallback(async (input: SaleInput) => {
+    const result = await postJson<SaleResult>("/api/sales", input);
+    if (result.order) setOrdersState((current) => upsertById(current, result.order!));
+    if (result.invoice) setInvoicesState((current) => upsertById(current, normalizeInvoice(result.invoice!)));
+    const stockVehicleId = result.stock[0]?.vehicleId ?? input.vehicleId;
+    replaceVehicleStock(stockVehicleId, result.stock);
+    return result;
+  }, [replaceVehicleStock]);
+
+  const assignOrder = useCallback(async (orderId: string, vehicle: { id: string; number: string }) => {
+    const saved = await postJson<LocalOrder>(`/api/orders/${encodeURIComponent(orderId)}/assign`, { vehicleId: vehicle.id, vehicleNumber: vehicle.number });
+    setOrdersState((current) => upsertById(current, saved));
+    return saved;
+  }, []);
+
+  const recordPayment = useCallback(async (input: PaymentInput) => {
+    // The id is created on the phone so a retried request can never record the payment twice.
+    const saved = normalizeInvoice(await postJson<LocalInvoice>("/api/payments", { ...input, paymentId: createId("payment") }));
+    setInvoicesState((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+    return saved;
   }, []);
 
   const store = useMemo<ErpStore>(
     () => ({
-      orders: ordersState,
-      invoices: invoicesState,
-      stock: stockState,
+      orders,
+      invoices,
+      stock,
       isLoaded,
-      setOrders: (orders) => {
-        setOrdersState(orders);
-        persistOrders(orders);
-      },
-      setInvoices: (invoices) => {
-        const normalizedInvoices = invoices.map(normalizeInvoice);
-        setInvoicesState(normalizedInvoices);
-        persistInvoices(normalizedInvoices);
-      },
-      setStock: (stock) => {
-        setStockState(stock);
-        persistStock(stock);
-      },
+      loadError,
+      refresh,
+      setOrders: setOrdersState,
+      setInvoices: (next) => setInvoicesState(next.map(normalizeInvoice)),
       saveOrder,
       saveInvoice,
-      saveStock
+      saveVehicleStock,
+      reloadVehicleStock,
+      createSale,
+      assignOrder,
+      recordPayment
     }),
-    [invoicesState, isLoaded, ordersState, persistInvoices, persistOrders, persistStock, saveInvoice, saveOrder, saveStock, stockState]
+    [assignOrder, createSale, invoices, isLoaded, loadError, orders, recordPayment, refresh, reloadVehicleStock, saveInvoice, saveOrder, saveVehicleStock, stock]
   );
 
   return <ErpStoreContext.Provider value={store}>{children}</ErpStoreContext.Provider>;

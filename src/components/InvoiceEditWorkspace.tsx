@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { Route } from "next";
+import { useConfirm } from "@/components/Confirmation";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { invoicePaymentStatus, roundMoney } from "@/lib/finance";
 import {
-  adjustStockForInvoiceUpdate,
   createOrderItem,
   LocalInvoice,
   LocalOrderItem,
@@ -20,7 +21,8 @@ import { useMasterData } from "@/lib/use-master-data";
 export function InvoiceEditWorkspace({ id }: { id: string }) {
   const router = useRouter();
   const { products } = useMasterData();
-  const { invoices, orders, stock, saveInvoice, saveOrder, saveStock } = useErpStore();
+  const confirm = useConfirm();
+  const { invoices, orders, stock, saveInvoice, saveOrder, reloadVehicleStock } = useErpStore();
   const [invoice, setInvoice] = useState<LocalInvoice | null>(null);
   const [items, setItems] = useState<LocalOrderItem[]>([]);
   const [selectedSku, setSelectedSku] = useState("");
@@ -61,10 +63,9 @@ export function InvoiceEditWorkspace({ id }: { id: string }) {
     total: roundMoney(items.reduce((total, item) => total + item.lineTotal, 0))
   }), [items]);
 
+  // Lines stay visible at 0 while typing; empty lines are dropped only when saving.
   function updateQuantity(sku: string, boxes: number) {
-    setItems((current) => current
-      .map((item) => item.sku === sku ? recalculateOrderItem(item, boxes) : item)
-      .filter((item) => item.boxes > 0));
+    setItems((current) => current.map((item) => item.sku === sku ? recalculateOrderItem(item, boxes) : item));
     setMessage("");
   }
 
@@ -79,8 +80,9 @@ export function InvoiceEditWorkspace({ id }: { id: string }) {
   }
 
   async function save() {
-    if (!invoice || !items.length || isSaving) return;
-    const shortages = stockShortagesForInvoiceUpdate(stock, invoice.assignedVehicleId, invoice.items, items);
+    const billable = items.filter((item) => item.boxes > 0);
+    if (!invoice || !billable.length || isSaving) return;
+    const shortages = stockShortagesForInvoiceUpdate(stock, invoice.assignedVehicleId, invoice.items, billable);
     if (shortages.length) {
       setMessage(`Not enough stock for ${shortages[0].productName}. Available ${shortages[0].available}, extra needed ${shortages[0].required}.`);
       return;
@@ -89,7 +91,7 @@ export function InvoiceEditWorkspace({ id }: { id: string }) {
     const balanceDue = roundMoney(Math.max(0, totals.total - invoice.paidAmount));
     const nextInvoice: LocalInvoice = {
       ...invoice,
-      items,
+      items: billable,
       subtotalAmount: totals.subtotal,
       gstAmount: totals.gst,
       totalAmount: totals.total,
@@ -97,29 +99,28 @@ export function InvoiceEditWorkspace({ id }: { id: string }) {
       totalBalanceDue: roundMoney(invoice.oldBalance + balanceDue),
       paymentStatus: invoicePaymentStatus(totals.total, invoice.paidAmount)
     };
-    const nextStock = adjustStockForInvoiceUpdate(stock, invoice.assignedVehicleId, invoice.items, items);
     const linkedOrder = orders.find((order) => order.id === invoice.orderId || order.orderNumber === invoice.orderNumber);
 
     setIsSaving(true);
     setMessage("Saving invoice changes...");
     try {
-      await saveStock(nextStock);
+      // The server moves the difference in boxes back into / out of the vehicle in the same transaction.
       const savedInvoice = await saveInvoice(nextInvoice);
-      if (linkedOrder) {
-        await saveOrder({
-          ...linkedOrder,
-          status: "BILLED",
-          items: items.map((item) => ({ ...item, deliveredBoxes: item.boxes, returnedBoxes: 0 })),
-          totalAmount: totals.total
-        });
-      }
-      setInvoice(savedInvoice);
-      setItems(savedInvoice.items);
-      setMessage("Invoice updated. Stock and order totals are in sync.");
+      await Promise.all([
+        invoice.assignedVehicleId ? reloadVehicleStock(invoice.assignedVehicleId) : Promise.resolve([]),
+        linkedOrder
+          ? saveOrder({
+              ...linkedOrder,
+              status: "BILLED",
+              items: billable.map((item) => ({ ...item, deliveredBoxes: item.boxes, returnedBoxes: 0 })),
+              totalAmount: totals.total
+            })
+          : Promise.resolve(null)
+      ]);
+      confirm("Invoice updated", savedInvoice.invoiceNumber, { label: "View / share invoice", href: `/invoices/${savedInvoice.id}` });
+      router.replace("/" as Route);
     } catch (error) {
-      await saveStock(stock).catch(() => undefined);
       setMessage(error instanceof Error ? error.message : "Could not update this invoice.");
-    } finally {
       setIsSaving(false);
     }
   }
@@ -129,28 +130,21 @@ export function InvoiceEditWorkspace({ id }: { id: string }) {
 
   return (
     <>
-      <header className="detail-hero mobile-invoice-hero">
-        <div>
-          <Link className="detail-back-link" href="/invoices">Back</Link>
-          <p className="eyebrow">Editable invoice</p>
-          <h1>{invoice.invoiceNumber}</h1>
-          <p>{invoice.partyName}</p>
-        </div>
-        <div className="detail-hero-metrics">
-          <span>Items<strong>{items.length}</strong></span>
-          <span>Total<strong>₹{totals.total.toLocaleString("en-IN")}</strong></span>
-          <span>Status<strong>{invoice.paymentStatus}</strong></span>
-        </div>
-      </header>
-
-      {message ? <div className="detail-toast">{message}</div> : null}
-
-      <section className="panel elevated invoice-editor-panel">
-        <div className="section-toolbar">
+      <section className="panel order-summary-card">
+        <div className="order-summary-head">
           <div>
-            <p className="eyebrow">Invoice items</p>
-            <h2>Update quantities at any time</h2>
+            <h1>{invoice.partyName}</h1>
+            <p>{invoice.invoiceNumber} · {invoice.paymentStatus}</p>
           </div>
+          <Link className="button secondary" href={`/invoices/${invoice.id}` as Route}>Cancel</Link>
+        </div>
+      </section>
+
+      {message ? <div className="detail-toast" role="alert">{message}</div> : null}
+
+      <section className="panel invoice-editor-panel">
+        <div className="section-toolbar">
+          <h2>Items</h2>
           <div className="invoice-add-product">
             <select value={selectedSku} onChange={(event) => setSelectedSku(event.target.value)} aria-label="Product to add">
               <option value="">Add a product…</option>
@@ -162,32 +156,31 @@ export function InvoiceEditWorkspace({ id }: { id: string }) {
 
         <div className="detail-line-list">
           {items.map((item) => (
-            <article className="detail-line-card invoice-edit-line" key={item.sku}>
-              <div>
+            <article className="order-line" key={item.sku}>
+              <div className="order-line-name">
                 <strong>{item.productName}</strong>
-                <span>{displayPackSize(item)}</span>
+                <span>{displayPackSize(item)} · ₹{item.rate.toLocaleString("en-IN")}/box · <b>₹{item.lineTotal.toLocaleString("en-IN")}</b></span>
               </div>
-              <label className="field compact-quantity-field">
-                <span>Boxes</span>
-                <input value={item.boxes} min={0} inputMode="numeric" onChange={(event) => updateQuantity(item.sku, Number(event.target.value) || 0)} />
-              </label>
-              <span>₹{item.rate.toLocaleString("en-IN")} / box</span>
-              <b>₹{item.lineTotal.toLocaleString("en-IN")}</b>
+              <div className="quantity-stepper">
+                <button type="button" disabled={item.boxes <= 0} onClick={() => updateQuantity(item.sku, item.boxes - 1)} aria-label={`Decrease ${item.productName}`}>−</button>
+                <input value={item.boxes} inputMode="numeric" onChange={(event) => updateQuantity(item.sku, Number(event.target.value) || 0)} aria-label={`${item.productName} boxes`} />
+                <button type="button" onClick={() => updateQuantity(item.sku, item.boxes + 1)} aria-label={`Increase ${item.productName}`}>+</button>
+              </div>
             </article>
           ))}
         </div>
 
-        <div className="invoice-editor-footer">
-          <div>
-            <span>Subtotal ₹{totals.subtotal.toLocaleString("en-IN")}</span>
-            <span>GST ₹{totals.gst.toLocaleString("en-IN")}</span>
-            <strong>Total ₹{totals.total.toLocaleString("en-IN")}</strong>
-          </div>
-          <button className="button primary glow" onClick={save} disabled={isSaving || !items.length}>
-            {isSaving ? "Saving..." : "Save Invoice"}
-          </button>
+        <div className="order-detail-total">
+          <span>Total (incl. GST ₹{totals.gst.toLocaleString("en-IN")})</span>
+          <strong>₹{totals.total.toLocaleString("en-IN")}</strong>
         </div>
       </section>
+
+      <div className="mobile-sticky-action single-action">
+        <button className="button primary" onClick={save} disabled={isSaving || !items.some((item) => item.boxes > 0)}>
+          {isSaving ? "Saving…" : "Save changes"}
+        </button>
+      </div>
     </>
   );
 }

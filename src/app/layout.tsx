@@ -32,8 +32,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`${sourceSans.variable} ${playfair.variable} ${plexMono.variable}`}>
+    <html lang="en" suppressHydrationWarning>
+      <body className={`${sourceSans.variable} ${playfair.variable} ${plexMono.variable}`} suppressHydrationWarning>
         <AppProviders>
           <AppShell>{children}</AppShell>
         </AppProviders>

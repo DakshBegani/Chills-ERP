@@ -1,3 +1,8 @@
+export type OdometerStage = "OPENING" | "CLOSING";
+
+/** Status of one reading (opening or closing). */
+export type StageStatus = "NOT_SUBMITTED" | "PENDING" | "VERIFIED" | "CORRECTION_REQUIRED";
+
 export type DailyVehicleReport = {
   id: string;
   reportDate: string;
@@ -8,14 +13,30 @@ export type DailyVehicleReport = {
   vehicleName: string;
   openingOdometer: number;
   closingOdometer: number | null;
+  /** "stored" in lists (photo exists, not downloaded), the full data URL when one report is opened. */
   openingImageData: string | null;
   closingImageData: string | null;
   status: "DRAFT" | "OPENING_SUBMITTED" | "AWAITING_VERIFICATION" | "CORRECTION_REQUIRED" | "VERIFIED";
+  openingStatus: StageStatus;
+  openingNote: string | null;
+  openingVerifiedByUsername: string | null;
+  openingVerifiedAt: string | null;
+  closingStatus: StageStatus;
+  closingNote: string | null;
+  closingVerifiedByUsername: string | null;
+  closingVerifiedAt: string | null;
   verificationNote: string | null;
   verifiedByUsername: string | null;
   verifiedAt: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export const stageStatusLabels: Record<StageStatus, string> = {
+  NOT_SUBMITTED: "Not submitted",
+  PENDING: "Waiting for Back Office",
+  VERIFIED: "Verified",
+  CORRECTION_REQUIRED: "Correction requested"
 };
 
 export function localDateKey(date = new Date()) {

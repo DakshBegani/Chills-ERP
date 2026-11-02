@@ -2,111 +2,195 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { BarChart3, CheckCircle2, ClipboardList, ClipboardPlus, FilePlus2, PackagePlus } from "lucide-react";
+import { BarChart3, Boxes, ClipboardList, FilePlus2, FileText, PackagePlus, Store, Sunrise, Sunset, Truck } from "lucide-react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
+import { invoiceDueAmount } from "@/lib/local-erp";
+import { DailyVehicleReport, localDateKey } from "@/lib/daily-reports";
+import { useCounterDay } from "@/lib/use-counter-day";
+import { useEffect, useState } from "react";
 
-const deliveryActions = [
-  {
-    href: "/delivery/invoice/new",
-    label: "Generate Invoice",
-    description: "Create a counter-sale invoice",
-    icon: FilePlus2
-  },
-  {
-    href: "/orders/new",
-    label: "New Order",
-    description: "Take a party order",
-    icon: ClipboardPlus
-  },
-  {
-    href: "/delivery/stock/edit",
-    label: "Add Stock",
-    description: "Update vehicle inventory",
-    icon: PackagePlus
-  }
-] as const;
+type Action = { href: string; label: string; icon: typeof FilePlus2 };
+
+function money(value: number) {
+  return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+}
+
+const isToday = (value: string) => new Date(value).toDateString() === new Date().toDateString();
 
 export function DashboardWorkspace() {
-  const { role, session, activeDeliveryVehicleId } = useActiveRole();
+  const { role, session, activeDeliveryVehicleId, deliveryVehicles } = useActiveRole();
   const { orders, invoices, stock, isLoaded } = useErpStore();
-  const isDelivery = role === "DELIVERY";
-  const isMarketing = role === "MARKETING";
-  const isBackOffice = role === "BACK_OFFICE";
-  const assignedOrders = orders.filter((order) => {
-    if (isDelivery) return order.assignedVehicleId === activeDeliveryVehicleId;
-    if (isMarketing) return order.source === "MARKETING" && (order.createdByUsername === session?.username || order.assignedVehicleId === activeDeliveryVehicleId);
-    return true;
-  });
-  const openOrders = assignedOrders.filter((order) => order.status === "CONFIRMED" || order.status === "DISPATCHED" || order.status === "DELIVERED");
-  const stockBoxes = stock
-    .filter((item) => !isDelivery || item.vehicleId === activeDeliveryVehicleId)
-    .reduce((total, item) => total + item.boxes, 0);
-  const today = new Date().toDateString();
-  const invoicesToday = invoices.filter((invoice) => {
-    const inScope = !isDelivery || invoice.assignedVehicleId === activeDeliveryVehicleId;
-    return inScope && new Date(invoice.invoiceDate).toDateString() === today;
-  });
-  const pendingOrders = orders.filter((order) => order.status !== "DELIVERED" && order.status !== "BILLED");
-  const deliveredOrders = orders.filter((order) => order.status === "DELIVERED" || order.status === "BILLED");
-  const marketingOrdersToday = assignedOrders.filter((order) => new Date(order.createdAt).toDateString() === today);
-  const quickActions = isMarketing
-    ? [
-        { href: "/orders/new", label: "Add Order", description: "Collect a counter order", icon: ClipboardPlus },
-        { href: "/daily-report", label: "Daily Report", description: "Enter odometer readings", icon: BarChart3 }
-      ]
-    : isBackOffice
+  const show = (value: string | number) => (isLoaded ? value : "—");
+  const firstName = session?.displayName ?? "";
+  const [readingsToVerify, setReadingsToVerify] = useState<number | null>(null);
+  const isReviewer = role === "BACK_OFFICE" || role === "ADMIN";
+  const isFieldProfile = role === "MARKETING" || role === "DELIVERY";
+  // Field staff work a day that has to be started and closed; everyone else does not.
+  const day = useCounterDay(localDateKey(), isFieldProfile);
+
+  // Back Office sees how many odometer readings are waiting for them.
+  useEffect(() => {
+    if (!isReviewer) return;
+    let cancelled = false;
+    fetch(`/api/daily-reports?date=${localDateKey()}`, { cache: "no-store" })
+      .then(async (response) => (response.ok ? ((await response.json()) as { data: DailyVehicleReport[] }).data : []))
+      .then((reports) => {
+        if (!cancelled) setReadingsToVerify(reports.reduce((total, report) => total + Number(report.openingStatus === "PENDING") + Number(report.closingStatus === "PENDING"), 0));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isReviewer]);
+
+  let actions: Action[] = [];
+  let stats: { href: string; label: string; value: string | number }[] = [];
+
+  if (role === "MARKETING") {
+    // Counter actions only appear once the day is open; before that there is one job.
+    actions = day.dayState === "OPEN"
       ? [
-          { href: "/orders", label: "Pending Orders", description: "Marketing and Ready Stock", icon: ClipboardList },
-          { href: "/orders", label: "Delivered Orders", description: "Completed order list", icon: CheckCircle2 },
-          { href: "/daily-report", label: "Daily Reports", description: "Vehicle and staff summary", icon: BarChart3 }
-        ]
-      : role === "ADMIN"
-        ? [
-            ...deliveryActions,
-            { href: "/daily-report", label: "Daily Reports", description: "Vehicle and staff summary", icon: BarChart3 }
-          ]
-        : deliveryActions;
+        { href: "/counter", label: "Enter Counter", icon: Store },
+        { href: "/daily-report", label: "Close the day", icon: Sunset }
+      ]
+      : [{ href: "/daily-report", label: "My Daily Report", icon: BarChart3 }];
+    stats = [
+      { href: "/counter", label: "Counters visited", value: day.isLoading ? "—" : day.summary.visited },
+      { href: "/counter", label: "Orders taken", value: day.isLoading ? "—" : day.summary.withOrder },
+      { href: "/daily-report", label: "No order", value: day.isLoading ? "—" : day.summary.withoutOrder },
+      { href: "/orders", label: "Order value today", value: day.isLoading ? "—" : money(day.summary.orderValue) }
+    ];
+  } else if (role === "DELIVERY") {
+    const mine = orders.filter((order) => order.assignedVehicleId === activeDeliveryVehicleId);
+    const toDeliver = mine.filter((order) => order.status === "CONFIRMED" || order.status === "DISPATCHED");
+    const boxes = stock.filter((item) => item.vehicleId === activeDeliveryVehicleId).reduce((total, item) => total + item.boxes, 0);
+    actions = day.dayState === "OPEN"
+      ? [
+        { href: "/counter", label: "Enter Counter", icon: Store },
+        { href: "/orders", label: "Deliver Orders", icon: Truck },
+        { href: "/delivery/stock/edit", label: "Load Stock", icon: PackagePlus },
+        { href: "/daily-report", label: "Close the day", icon: Sunset }
+      ]
+      : [
+        { href: "/delivery/stock/edit", label: "Load Stock", icon: PackagePlus },
+        { href: "/daily-report", label: "My Daily Report", icon: BarChart3 }
+      ];
+    stats = [
+      { href: "/counter", label: "Counters visited", value: day.isLoading ? "—" : day.summary.visited },
+      { href: "/counter", label: "Invoices made", value: day.isLoading ? "—" : day.summary.withOrder },
+      { href: "/daily-report", label: "No order", value: day.isLoading ? "—" : day.summary.withoutOrder },
+      { href: "/invoices", label: "Sales today", value: day.isLoading ? "—" : money(day.summary.orderValue) },
+      { href: "/orders", label: "Orders to deliver", value: show(toDeliver.length) },
+      { href: "/delivery/stock", label: "Boxes in vehicle", value: show(boxes) }
+    ];
+  } else if (role === "BACK_OFFICE") {
+    const pendingMarketing = orders.filter((order) => order.source === "MARKETING" && (order.status === "CONFIRMED" || order.status === "DRAFT"));
+    const assigned = orders.filter((order) => order.status === "DISPATCHED");
+    const deliveredToday = invoices.filter((invoice) => isToday(invoice.invoiceDate));
+    actions = [
+      { href: "/orders?view=marketing", label: "Pending Orders", icon: ClipboardList },
+      { href: "/daily-report", label: "Daily Stock Report", icon: BarChart3 },
+      { href: "/invoices", label: "Invoices", icon: FileText }
+    ];
+    stats = [
+      { href: "/daily-report", label: "Odometer readings to verify", value: readingsToVerify ?? "—" },
+      { href: "/orders?view=marketing", label: "Waiting to be assigned", value: show(pendingMarketing.length) },
+      { href: "/orders?view=marketing", label: "Assigned, not delivered", value: show(assigned.length) },
+      { href: "/orders?view=delivered", label: "Delivered today", value: show(deliveredToday.length) }
+    ];
+  } else {
+    const todaysInvoices = invoices.filter((invoice) => isToday(invoice.invoiceDate));
+    const todaysOrders = orders.filter((order) => isToday(order.createdAt));
+    const collected = invoices.flatMap((invoice) => invoice.payments).filter((payment) => isToday(payment.date));
+    const due = invoices.reduce((total, invoice) => total + invoiceDueAmount(invoice), 0);
+    const pending = orders.filter((order) => order.status === "CONFIRMED" || order.status === "DISPATCHED" || order.status === "DRAFT");
+    const vehicleBoxes = deliveryVehicles
+      .filter((vehicle) => vehicle.kind !== "MARKETING")
+      .map((vehicle) => ({ vehicle, boxes: stock.filter((item) => item.vehicleId === vehicle.id).reduce((total, item) => total + item.boxes, 0) }));
+    actions = [
+      { href: "/orders", label: "Orders", icon: ClipboardList },
+      { href: "/daily-report", label: "Daily Report", icon: BarChart3 },
+      { href: "/delivery/stock", label: "Stock", icon: Boxes }
+    ];
+    stats = [
+      { href: "/daily-report", label: "Odometer readings to verify", value: readingsToVerify ?? "—" },
+      { href: "/invoices", label: "Sales today", value: show(money(todaysInvoices.reduce((total, invoice) => total + invoice.totalAmount, 0))) },
+      { href: "/payments", label: "Collected today", value: show(money(collected.reduce((total, payment) => total + payment.amount, 0))) },
+      { href: "/payments", label: "Still to collect (recent bills)", value: show(money(due)) },
+      { href: "/orders", label: "Orders today", value: show(todaysOrders.length) },
+      { href: "/orders", label: "Pending orders", value: show(pending.length) },
+      ...vehicleBoxes.map(({ vehicle, boxes }) => ({ href: "/daily-report", label: `${vehicle.number} · boxes in vehicle`, value: show(boxes) }))
+    ];
+  }
 
   return (
     <>
-      <header className="dashboard-brand" aria-label="Chills Amore home">
-        <img src="/brand/chills-logo.png" alt="Chills Amore" />
+      <header className="dashboard-greeting">
+        <img src="/brand/chills-logo-invoice.png" alt="Chills Amore" />
+        <div>
+          <span>{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</span>
+          <strong>Hello, {firstName}</strong>
+        </div>
       </header>
 
-      <section className="dashboard-actions" aria-label="Quick actions">
-        {quickActions.map((action) => {
+      {/*
+        Before the opening odometer reading there is nothing else to do, so the
+        dashboard collapses to the single action that unblocks the day.
+      */}
+      {isFieldProfile && !day.isLoading && day.dayState === "NOT_STARTED" ? (
+        <Link className="day-hero" href={"/daily-report" as Route}>
+          <span className="day-hero-icon"><Sunrise size={28} aria-hidden="true" /></span>
+          <div>
+            <strong>Start your day</strong>
+            <small>Enter the odometer reading and take a photo of the meter</small>
+          </div>
+        </Link>
+      ) : null}
+
+      {isFieldProfile && day.dayState === "OPEN" ? (
+        <Link className="day-hero is-open" href={"/counter" as Route}>
+          <span className="day-hero-icon"><Store size={28} aria-hidden="true" /></span>
+          <div>
+            <strong>Enter counter</strong>
+            <small>
+              {day.summary.visited
+                ? `${day.summary.visited} done · ${day.summary.withOrder} with an order`
+                : "Scan or search the counter you are standing at"}
+            </small>
+          </div>
+        </Link>
+      ) : null}
+
+      {isFieldProfile && day.dayState === "CLOSED" ? (
+        <Link className="day-hero is-closed" href={"/daily-report" as Route}>
+          <span className="day-hero-icon"><Sunset size={28} aria-hidden="true" /></span>
+          <div>
+            <strong>Day closed</strong>
+            <small>{day.summary.visited} counters · {day.summary.withOrder} orders · see your day report</small>
+          </div>
+        </Link>
+      ) : null}
+
+      <section className={`dashboard-actions actions-${actions.length}`} aria-label="Quick actions">
+        {actions.map((action) => {
           const Icon = action.icon;
           return (
-            <Link className="dashboard-action-tile" href={action.href as Route} key={action.href}>
-              <span><Icon size={26} aria-hidden="true" /></span>
+            <Link className="dashboard-action-tile" href={action.href as Route} key={action.label}>
+              <span><Icon size={24} aria-hidden="true" /></span>
               <strong>{action.label}</strong>
-              <small>{action.description}</small>
             </Link>
           );
         })}
       </section>
 
       <section className="dashboard-work-strip" aria-label="Today at a glance">
-        {isMarketing ? (
-          <>
-            <Link href="/orders"><span>Orders collected today</span><strong>{isLoaded ? marketingOrdersToday.length : "—"}</strong></Link>
-            <Link href="/orders"><span>Order value</span><strong>{isLoaded ? `₹${marketingOrdersToday.reduce((total, order) => total + order.totalAmount, 0).toLocaleString("en-IN")}` : "—"}</strong></Link>
-            <Link href="/daily-report"><span>Daily travel report</span><strong>Open</strong></Link>
-          </>
-        ) : isBackOffice ? (
-          <>
-            <Link href="/orders"><span>Pending orders</span><strong>{isLoaded ? pendingOrders.length : "—"}</strong></Link>
-            <Link href="/orders"><span>Delivered orders</span><strong>{isLoaded ? deliveredOrders.length : "—"}</strong></Link>
-            <Link href="/daily-report"><span>Vehicle reports</span><strong>Open</strong></Link>
-          </>
-        ) : (
-          <>
-            <Link href="/orders"><span>Orders to deliver</span><strong>{isLoaded ? openOrders.length : "—"}</strong></Link>
-            <Link href="/delivery/stock"><span>Boxes in stock</span><strong>{isLoaded ? stockBoxes : "—"}</strong></Link>
-            <Link href="/invoices"><span>Invoices today</span><strong>{isLoaded ? invoicesToday.length : "—"}</strong></Link>
-          </>
-        )}
+        {stats.map((stat) => (
+          <Link href={stat.href as Route} key={stat.label}>
+            <span>{stat.label}</span>
+            <strong>{stat.value}</strong>
+          </Link>
+        ))}
       </section>
     </>
   );

@@ -1,10 +1,11 @@
-import { PaymentDetailWorkspace } from "@/components/PaymentDetailWorkspace";
+import { redirect } from "next/navigation";
 
 type PaymentDetailPageProps = {
   params: Promise<{ id: string }>;
 };
 
+/** Payment collection now lives on the invoice page. */
 export default async function PaymentDetailPage({ params }: PaymentDetailPageProps) {
   const { id } = await params;
-  return <PaymentDetailWorkspace id={id} />;
+  redirect(`/invoices/${encodeURIComponent(id)}`);
 }

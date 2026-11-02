@@ -1,5 +1,5 @@
-import { ProductQuantityWorkspace } from "@/components/delivery/ProductQuantityWorkspace";
+import { CategoryScreen } from "@/components/catalog/CatalogFlow";
 
 export default function DeliveryItemPickerPage() {
-  return <ProductQuantityWorkspace mode="invoice" />;
+  return <CategoryScreen mode="sale" />;
 }

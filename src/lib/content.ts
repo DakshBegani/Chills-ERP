@@ -1,3 +1,14 @@
+/** Seller details printed on invoices. Set these in .env (NEXT_PUBLIC_COMPANY_*). */
+export const company = {
+  name: process.env.NEXT_PUBLIC_COMPANY_NAME || "Chills Amore",
+  address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS || "",
+  phone: process.env.NEXT_PUBLIC_COMPANY_PHONE || "",
+  gstin: process.env.NEXT_PUBLIC_COMPANY_GSTIN || ""
+};
+
+/** Accounts that can receive UPI payments. Rename here when the real accounts are known. */
+export const upiAccounts = ["UPI1", "UPI2"] as const;
+
 export const copy = {
   app: {
     name: "Chills ERP",
@@ -18,6 +29,7 @@ export const copy = {
     returns: "Returns",
     stock: "Stock",
     reports: "Reports",
+    analytics: "Analytics",
     access: "Access",
     settings: "Settings",
     openMenu: "Open menu",

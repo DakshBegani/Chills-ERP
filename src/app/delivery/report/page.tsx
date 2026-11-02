@@ -1,5 +1,6 @@
-import { DeliveryDayReportWorkspace } from "@/components/delivery/DeliveryDayReportWorkspace";
+import { redirect } from "next/navigation";
 
+/** End-of-day numbers now live in the Daily Report (odometer + loaded / sold / left). */
 export default function DeliveryDayReportPage() {
-  return <DeliveryDayReportWorkspace />;
+  redirect("/daily-report");
 }

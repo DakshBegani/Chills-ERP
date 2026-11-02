@@ -11,6 +11,8 @@
     "db:up": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:/Applications/Docker.app/Contents/Resources/cli-plugins:$PATH\" docker-compose up -d postgres",
     "db:down": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:/Applications/Docker.app/Contents/Resources/cli-plugins:$PATH\" docker-compose down",
     "db:logs": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:/Applications/Docker.app/Contents/Resources/cli-plugins:$PATH\" docker-compose logs -f postgres",
+    "auth:seed": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" tsx scripts/seed-staff-accounts.ts",
+    "auth:seed:prod": "tsx scripts/seed-staff-accounts.ts",
     "db:clone-dev": "tsx scripts/clone-dev-data.ts",
     "db:clone-staging": "tsx scripts/clone-dev-data.ts --staging",
     "db:migrate": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" prisma migrate dev",
@@ -24,7 +26,10 @@
     "prisma:studio": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" prisma studio",
     "mobile:sync": "npx cap sync",
     "mobile:android": "npx cap open android",
-    "mobile:ios": "npx cap open ios"
+    "mobile:ios": "npx cap open ios",
+    "auth:purge-sessions": "tsx scripts/purge-sessions.ts",
+    "docker:build": "docker build -t chills-erp .",
+    "migrate:deploy": "prisma migrate deploy"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

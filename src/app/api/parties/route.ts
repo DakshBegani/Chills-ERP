@@ -1,6 +1,7 @@
 import { CustomerCategory, Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { jsonData } from "@/lib/api-response";
+import { jsonData, jsonError } from "@/lib/api-response";
+import { AuthError, requirePermission, requireSession } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
 import { cached, invalidateCache } from "@/lib/server-cache";
 
@@ -23,7 +24,18 @@ async function nextPartyNumber() {
   return formatPartyNumber(Number(result[0]?.next_number ?? 1));
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  try {
+    return await handleGet(request);
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+async function handleGet(request: NextRequest) {
+  // Every field role needs the party list to take an order, so a session is enough.
+  await requireSession(request);
+
   const payload = await cached("erp:parties", 30000, async () => {
     const [parties, totalParties, totalRoutes, missingPhoneCount, categoryCounts] = await Promise.all([
       prisma.party.findMany({ include: { route: true }, orderBy: { partyNumber: "asc" } }),
@@ -69,6 +81,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    await requirePermission(request, "parties:manage");
     const body = await request.json();
     const name = String(body.name ?? "").trim();
     if (!name) {
@@ -127,6 +140,7 @@ export async function POST(request: NextRequest) {
       isActive: party.isActive
     }, { status: 201 });
   } catch (error) {
+    if (error instanceof AuthError) return jsonError(error);
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ message: "Party ID collision. Please try again." }, { status: 409 });
     }

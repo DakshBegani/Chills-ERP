@@ -1,5 +1,7 @@
 import { CustomerCategory } from "@prisma/client";
-import { jsonData } from "@/lib/api-response";
+import { NextRequest } from "next/server";
+import { jsonData, jsonError } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
 import { cached } from "@/lib/server-cache";
 
@@ -67,7 +69,18 @@ function mapProduct(product: {
   };
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  try {
+    return await handleGet(request);
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+async function handleGet(request: NextRequest) {
+  // Party and product masters include pricing and credit limits — staff only.
+  await requireSession(request);
+
   const data = await cached("erp:master-data", 60000, async () => {
     const [parties, products] = await Promise.all([
       prisma.party.findMany({

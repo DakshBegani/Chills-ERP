@@ -90,11 +90,22 @@ export function visibleNavForRole(role: RoleCode) {
     dispatch: false,
     delivery: permissions.includes("delivery:confirm"),
     invoices: permissions.includes("invoices:read") || permissions.includes("invoices:create"),
-    payments: permissions.includes("payments:manage"),
+    // Collections are recorded on the invoice itself; the separate Payments list is for the owner.
+    payments: role === "ADMIN",
     returns: false,
-    stock: permissions.includes("stock:manage"),
+    // Vehicle stock is managed by the vehicle (Delivery); Back Office sees it in the Daily Stock Report.
+    stock: role === "ADMIN" || role === "DELIVERY",
     reports: permissions.includes("reports:read"),
+    // Business analytics are the owner's view of the market, not an operational screen.
+    analytics: role === "ADMIN",
     access: false,
     settings: permissions.includes("settings:manage")
   };
 }
+
+export const roleLabels: Record<RoleCode, string> = {
+  ADMIN: "Admin",
+  BACK_OFFICE: "Back Office",
+  DELIVERY: "Delivery",
+  MARKETING: "Marketing"
+};

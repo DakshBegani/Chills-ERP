@@ -32,6 +32,8 @@ export type LocalOrder = {
   createdByUsername?: string;
   createdByName?: string;
   submittedToBackOfficeAt?: string;
+  /** Vehicle of the person who collected the order (marketing). assignedVehicleId is who delivers it. */
+  collectedVehicleId?: string;
   status: "DRAFT" | "CONFIRMED" | "DISPATCHED" | "DELIVERED" | "BILLED";
   createdAt: string;
   items: LocalOrderItem[];
@@ -46,6 +48,8 @@ export type LocalPayment = {
   amount: number;
   mode: PaymentMode;
   referenceNumber: string;
+  /** Receiving account for UPI / bank payments (e.g. UPI1). */
+  account?: string;
   collectedBy?: string;
   notes?: string;
 };
@@ -59,6 +63,8 @@ export type LocalInvoice = {
   partyName: string;
   phone: string;
   routeCode: string;
+  billingAddress?: string;
+  gstNumber?: string;
   assignedVehicleId?: string;
   assignedVehicleNumber?: string;
   assignedDeliveryPersonName?: string;
@@ -130,9 +136,9 @@ export const storageKeys = {
   deliveryStockDraft: "chills.local.deliveryStockDraft",
   orderDraft: "chills.local.orderDraft",
   deliveryVehicles: "chills.local.deliveryVehicles",
-  role: "chills.local.role",
-  deliveryVehicle: "chills.local.deliveryVehicle",
-  authSession: "chills.local.authSession"
+  deliveryVehicle: "chills.local.deliveryVehicle"
+  // The session is no longer kept here. It lives in the httpOnly `chills_session`
+  // cookie and is resolved server-side; see src/lib/auth/session.ts.
 };
 
 export function readLocalStore<T>(key: string, fallback: T): T {

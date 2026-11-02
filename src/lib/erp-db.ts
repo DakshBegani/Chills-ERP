@@ -27,7 +27,11 @@ type ListOptions = {
   cursor?: string;
   status?: LocalOrder["status"];
   vehicleId?: string;
+  /** Only return records created on/after this date. Pending orders are always returned. */
+  since?: Date;
 };
+
+const pendingOrderStatuses = [OrderStatus.DRAFT, OrderStatus.CONFIRMED, OrderStatus.READY_FOR_DISPATCH, OrderStatus.DISPATCHED];
 
 const writeTransactionOptions = {
   maxWait: 10000,
@@ -70,23 +74,26 @@ function fromInvoicePaymentStatus(status: InvoicePaymentStatus): LocalInvoice["p
   return "Unpaid";
 }
 
-function orderMetadataFromNotes(notes?: string | null): Pick<LocalOrder, "source" | "createdByUsername" | "createdByName" | "submittedToBackOfficeAt"> {
+type OrderMetadata = Pick<LocalOrder, "source" | "createdByUsername" | "createdByName" | "submittedToBackOfficeAt" | "collectedVehicleId">;
+
+export function orderMetadataFromNotes(notes?: string | null): OrderMetadata {
   if (!notes) return {};
   try {
-    const parsed = JSON.parse(notes) as Pick<LocalOrder, "source" | "createdByUsername" | "createdByName" | "submittedToBackOfficeAt">;
+    const parsed = JSON.parse(notes) as OrderMetadata;
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return {};
   }
 }
 
-function orderMetadataToNotes(order: LocalOrder) {
-  if (!order.source && !order.createdByUsername && !order.createdByName && !order.submittedToBackOfficeAt) return null;
+export function orderMetadataToNotes(order: OrderMetadata) {
+  if (!order.source && !order.createdByUsername && !order.createdByName && !order.submittedToBackOfficeAt && !order.collectedVehicleId) return null;
   return JSON.stringify({
     source: order.source,
     createdByUsername: order.createdByUsername,
     createdByName: order.createdByName,
-    submittedToBackOfficeAt: order.submittedToBackOfficeAt
+    submittedToBackOfficeAt: order.submittedToBackOfficeAt,
+    collectedVehicleId: order.collectedVehicleId
   });
 }
 
@@ -96,17 +103,17 @@ function toInvoicePaymentStatus(status: LocalInvoice["paymentStatus"]): InvoiceP
   return InvoicePaymentStatus.UNPAID;
 }
 
-function toLocalVehicleId(vehicleNumber?: string | null, databaseVehicleId?: string | null) {
+export function toLocalVehicleId(vehicleNumber?: string | null, databaseVehicleId?: string | null) {
   const savedVehicle = defaultVehicles.find((vehicle) => vehicle.number === vehicleNumber || vehicle.id === vehicleNumber);
   return savedVehicle?.id ?? databaseVehicleId ?? undefined;
 }
 
-function toDatabaseVehicleNumber(vehicleId?: string) {
+export function toDatabaseVehicleNumber(vehicleId?: string) {
   if (!vehicleId) return undefined;
   return defaultVehicles.find((vehicle) => vehicle.id === vehicleId || vehicle.number === vehicleId)?.number ?? vehicleId;
 }
 
-function dbOrderItemToLocal(item: DbOrder["items"][number] | DbInvoice["items"][number]): LocalOrderItem {
+export function dbOrderItemToLocal(item: DbOrder["items"][number] | DbInvoice["items"][number]): LocalOrderItem {
   const product = item.product;
   const quantityBoxes = "orderedQuantityBoxes" in item ? item.orderedQuantityBoxes : item.quantityBoxes;
 
@@ -156,6 +163,8 @@ export function dbInvoiceToLocal(invoice: DbInvoice): LocalInvoice {
     partyName: invoice.customerName || invoice.party.name,
     phone: invoice.party.phone,
     routeCode: invoice.party.route?.code ?? invoice.party.beatCode ?? "",
+    billingAddress: invoice.billingAddress || undefined,
+    gstNumber: invoice.gstNumber || undefined,
     assignedVehicleId: toLocalVehicleId(invoice.order?.assignedVehicle?.vehicleNumber, invoice.order?.assignedVehicleId),
     assignedVehicleNumber: invoice.order?.assignedVehicle?.vehicleNumber,
     assignedDeliveryPersonName: invoice.order?.assignedDeliveryPerson?.name,
@@ -164,7 +173,7 @@ export function dbInvoiceToLocal(invoice: DbInvoice): LocalInvoice {
     subtotalAmount: toNumber(invoice.subtotalAmount),
     gstAmount: toNumber(invoice.gstAmount),
     totalAmount: toNumber(invoice.totalAmount),
-    oldBalance: toNumber(invoice.party.openingBalance),
+    oldBalance: toNumber(invoice.previousBalance),
     totalBalanceDue: toNumber(invoice.balanceAmount),
     paidAmount: toNumber(invoice.paidAmount),
     balanceDue: toNumber(invoice.balanceAmount),
@@ -175,26 +184,47 @@ export function dbInvoiceToLocal(invoice: DbInvoice): LocalInvoice {
       amount: toNumber(payment.amount),
       mode: fromPaymentMode(payment.paymentMode),
       referenceNumber: payment.referenceNumber ?? "",
+      account: payment.account ?? undefined,
       notes: payment.notes ?? undefined
     }))
   });
 }
 
-async function getDefaultUserId(tx: Prisma.TransactionClient = prisma) {
-  const user = await tx.user.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } });
-  if (!user) throw new Error("No user found. Run npm run db:seed before writing orders or invoices.");
-  return user.id;
+// Until server-side login exists every write is attributed to the oldest user.
+// The lookup is cached for the life of the process instead of running inside every write.
+let defaultUserIdPromise: Promise<string> | null = null;
+
+export function getDefaultUserId() {
+  defaultUserIdPromise ??= prisma.user
+    .findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } })
+    .then((user) => {
+      if (!user) throw new Error("No user found. Run npm run db:seed before writing orders or invoices.");
+      return user.id;
+    })
+    .catch((error) => {
+      defaultUserIdPromise = null;
+      throw error;
+    });
+  return defaultUserIdPromise;
+}
+
+/** Allocates ORD-YYYY-#### on the server so two phones can never create the same number. */
+export async function allocateOrderNumber(tx: Prisma.TransactionClient, date = new Date()) {
+  const prefix = `ORD-${date.getFullYear()}-`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${prefix}))`;
+  const [row] = await tx.$queryRaw<{ last: number | null }[]>`
+    SELECT MAX(NULLIF(regexp_replace(substr("orderNumber", ${prefix.length + 1}::int), '\D', '', 'g'), '')::int) AS last
+    FROM "orders"
+    WHERE "orderNumber" LIKE ${prefix + "%"}
+  `;
+  return `${prefix}${String((row?.last ?? 0) + 1).padStart(4, "0")}`;
 }
 
 async function findPartyByNumber(tx: Prisma.TransactionClient, partyNumber: string) {
   return tx.party.findUniqueOrThrow({ where: { partyNumber } });
 }
 
-async function findProductBySku(tx: Prisma.TransactionClient, sku: string) {
-  return tx.product.findUniqueOrThrow({ where: { sku } });
-}
-
-async function productIdBySku(tx: Prisma.TransactionClient, skus: string[]) {
+export async function productIdBySku(tx: Prisma.TransactionClient, skus: string[]) {
   const uniqueSkus = [...new Set(skus)];
   const products = await tx.product.findMany({
     where: { sku: { in: uniqueSkus } },
@@ -206,7 +236,7 @@ async function productIdBySku(tx: Prisma.TransactionClient, skus: string[]) {
   return productMap;
 }
 
-async function findOrCreateVehicle(tx: Prisma.TransactionClient, order: Pick<LocalOrder, "assignedVehicleId" | "assignedVehicleNumber">) {
+export async function findOrCreateVehicle(tx: Prisma.TransactionClient, order: Pick<LocalOrder, "assignedVehicleId" | "assignedVehicleNumber">) {
   const vehicleNumber = order.assignedVehicleNumber ?? order.assignedVehicleId;
   if (!vehicleNumber) return null;
 
@@ -220,7 +250,8 @@ async function findOrCreateVehicle(tx: Prisma.TransactionClient, order: Pick<Loc
 export async function listOrders(options: ListOptions = {}) {
   const limit = Math.min(Math.max(options.limit ?? 250, 1), 500);
   const databaseVehicleNumber = toDatabaseVehicleNumber(options.vehicleId);
-  const cacheKey = `erp:orders:${limit}:${options.cursor ?? "first"}:${options.status ?? "ALL"}:${databaseVehicleNumber ?? "ALL"}`;
+  const sinceKey = options.since ? options.since.toISOString().slice(0, 10) : "ALL";
+  const cacheKey = `erp:orders:${limit}:${options.cursor ?? "first"}:${options.status ?? "ALL"}:${databaseVehicleNumber ?? "ALL"}:${sinceKey}`;
 
   return cached(cacheKey, 3000, async () => {
     const vehicle = databaseVehicleNumber
@@ -229,7 +260,8 @@ export async function listOrders(options: ListOptions = {}) {
     const orders = await prisma.order.findMany({
       where: {
         status: options.status ? toOrderStatus(options.status) : undefined,
-        assignedVehicleId: databaseVehicleNumber ? vehicle?.id ?? "__missing_vehicle__" : undefined
+        assignedVehicleId: databaseVehicleNumber ? vehicle?.id ?? "__missing_vehicle__" : undefined,
+        ...(options.since ? { OR: [{ status: { in: pendingOrderStatuses } }, { createdAt: { gte: options.since } }] } : {})
       },
       include: orderInclude,
       orderBy: { createdAt: "desc" },
@@ -249,16 +281,18 @@ export async function getOrder(id: string) {
 }
 
 export async function upsertLocalOrder(order: LocalOrder) {
+  const userId = await getDefaultUserId();
   const savedOrder = await prisma.$transaction(async (tx) => {
     const party = await findPartyByNumber(tx, order.partyNumber);
-    const userId = await getDefaultUserId(tx);
+    const existing = await tx.order.findFirst({ where: { OR: [{ id: order.id }, { orderNumber: order.orderNumber }] }, select: { id: true, orderNumber: true } });
+    const orderNumber = existing?.id === order.id ? existing.orderNumber : await allocateOrderNumber(tx);
     const vehicle = await findOrCreateVehicle(tx, order);
     const route = order.routeCode ? await tx.route.findUnique({ where: { code: order.routeCode } }) : null;
     const subtotal = order.items.reduce((total, item) => total + item.taxableValue, 0);
     const gst = order.items.reduce((total, item) => total + item.gstAmount, 0);
 
     const savedOrder = await tx.order.upsert({
-      where: { orderNumber: order.orderNumber },
+      where: { id: order.id },
       update: {
         partyId: party.id,
         assignedRouteId: route?.id ?? party.routeId,
@@ -271,7 +305,7 @@ export async function upsertLocalOrder(order: LocalOrder) {
       },
       create: {
         id: order.id,
-        orderNumber: order.orderNumber,
+        orderNumber,
         partyId: party.id,
         createdByUserId: userId,
         assignedRouteId: route?.id ?? party.routeId,
@@ -315,10 +349,11 @@ export async function replaceOrders(orders: LocalOrder[]) {
   return listOrders();
 }
 
-export async function listInvoices(options: Pick<ListOptions, "limit" | "cursor" | "vehicleId"> = {}) {
+export async function listInvoices(options: Pick<ListOptions, "limit" | "cursor" | "vehicleId" | "since"> = {}) {
   const limit = Math.min(Math.max(options.limit ?? 250, 1), 500);
   const databaseVehicleNumber = toDatabaseVehicleNumber(options.vehicleId);
-  const cacheKey = `erp:invoices:${limit}:${options.cursor ?? "first"}:${databaseVehicleNumber ?? "ALL"}`;
+  const sinceKey = options.since ? options.since.toISOString().slice(0, 10) : "ALL";
+  const cacheKey = `erp:invoices:${limit}:${options.cursor ?? "first"}:${databaseVehicleNumber ?? "ALL"}:${sinceKey}`;
 
   return cached(cacheKey, 3000, async () => {
     const vehicle = databaseVehicleNumber
@@ -326,7 +361,8 @@ export async function listInvoices(options: Pick<ListOptions, "limit" | "cursor"
       : null;
     const invoices = await prisma.invoice.findMany({
       where: {
-        order: databaseVehicleNumber ? { assignedVehicleId: vehicle?.id ?? "__missing_vehicle__" } : undefined
+        order: databaseVehicleNumber ? { assignedVehicleId: vehicle?.id ?? "__missing_vehicle__" } : undefined,
+        ...(options.since ? { OR: [{ invoiceDate: { gte: options.since } }, { paymentStatus: { not: InvoicePaymentStatus.PAID } }] } : {})
       },
       include: invoiceInclude,
       orderBy: { invoiceDate: "desc" },
@@ -348,10 +384,16 @@ export async function getInvoice(id: string) {
 export async function upsertLocalInvoice(input: LocalInvoice) {
   const invoice = normalizeInvoice(input);
 
+  const userId = await getDefaultUserId();
   const savedInvoice = await prisma.$transaction(async (tx) => {
     const party = await findPartyByNumber(tx, invoice.partyNumber ?? "");
-    const userId = await getDefaultUserId(tx);
-    const order = invoice.orderId ? await tx.order.findFirst({ where: { OR: [{ id: invoice.orderId }, { orderNumber: invoice.orderNumber }] } }) : null;
+    const order = invoice.orderId
+      ? await tx.order.findFirst({ where: { OR: [{ id: invoice.orderId }, { orderNumber: invoice.orderNumber }] }, include: { assignedVehicle: true } })
+      : null;
+    const previousItems = await tx.invoiceItem.findMany({
+      where: { invoice: { invoiceNumber: invoice.invoiceNumber } },
+      select: { productId: true, quantityBoxes: true }
+    });
 
     const savedInvoice = await tx.invoice.upsert({
       where: { invoiceNumber: invoice.invoiceNumber },
@@ -363,10 +405,7 @@ export async function upsertLocalInvoice(input: LocalInvoice) {
         gstNumber: party.gstNumber,
         subtotalAmount: invoice.subtotalAmount,
         gstAmount: invoice.gstAmount,
-        totalAmount: invoice.totalAmount,
-        paidAmount: invoice.paidAmount,
-        balanceAmount: invoice.balanceDue,
-        paymentStatus: toInvoicePaymentStatus(invoice.paymentStatus)
+        totalAmount: invoice.totalAmount
       },
       create: {
         id: invoice.id,
@@ -380,15 +419,14 @@ export async function upsertLocalInvoice(input: LocalInvoice) {
         subtotalAmount: invoice.subtotalAmount,
         gstAmount: invoice.gstAmount,
         totalAmount: invoice.totalAmount,
-        paidAmount: invoice.paidAmount,
-        balanceAmount: invoice.balanceDue,
-        paymentStatus: toInvoicePaymentStatus(invoice.paymentStatus),
+        paidAmount: 0,
+        balanceAmount: invoice.totalAmount,
+        previousBalance: await partyOutstanding(tx, party.id, party.openingBalance),
         createdByUserId: userId
       }
     });
 
     await tx.invoiceItem.deleteMany({ where: { invoiceId: savedInvoice.id } });
-    await tx.payment.deleteMany({ where: { invoiceId: savedInvoice.id } });
     await tx.stockTransaction.deleteMany({
       where: {
         invoiceId: savedInvoice.id,
@@ -410,6 +448,18 @@ export async function upsertLocalInvoice(input: LocalInvoice) {
       }))
     });
 
+    // Editing an invoice moves the difference back into / out of the vehicle's stock.
+    const stockVehicleId = order?.assignedVehicle ? toLocalVehicleId(order.assignedVehicle.vehicleNumber, order.assignedVehicleId) : undefined;
+    if (stockVehicleId) {
+      const delta = new Map<string, number>();
+      for (const item of previousItems) delta.set(item.productId, (delta.get(item.productId) ?? 0) + item.quantityBoxes);
+      for (const item of invoice.items) {
+        const productId = productMap.get(item.sku) ?? "";
+        delta.set(productId, (delta.get(productId) ?? 0) - item.boxes);
+      }
+      await adjustVehicleStock(tx, stockVehicleId, delta, userId);
+    }
+
     const saleTransactions = invoice.items.filter((item) => item.boxes > 0);
     if (saleTransactions.length) {
       await tx.stockTransaction.createMany({
@@ -427,9 +477,14 @@ export async function upsertLocalInvoice(input: LocalInvoice) {
       });
     }
 
-    if (invoice.payments.length) {
+    // Payments are append-only: existing rows are never deleted or rewritten by an invoice edit.
+    const knownPaymentIds = new Set(
+      (await tx.payment.findMany({ where: { invoiceId: savedInvoice.id }, select: { id: true } })).map((payment) => payment.id)
+    );
+    const newPayments = invoice.payments.filter((payment) => !knownPaymentIds.has(payment.id));
+    if (newPayments.length) {
       await tx.payment.createMany({
-        data: invoice.payments.map((payment) => ({
+        data: newPayments.map((payment) => ({
           id: payment.id,
           partyId: party.id,
           invoiceId: savedInvoice.id,
@@ -437,11 +492,13 @@ export async function upsertLocalInvoice(input: LocalInvoice) {
           amount: payment.amount,
           paymentMode: toPaymentMode(payment.mode),
           referenceNumber: payment.referenceNumber,
+          account: payment.account ?? null,
           collectedByUserId: userId,
           notes: payment.notes
         }))
       });
     }
+    await syncInvoicePaymentTotals(tx, savedInvoice.id);
 
     return tx.invoice.findUniqueOrThrow({ where: { id: savedInvoice.id }, include: invoiceInclude });
   }, writeTransactionOptions).then(dbInvoiceToLocal);
@@ -456,6 +513,65 @@ export async function replaceInvoices(invoices: LocalInvoice[]) {
   }
   invalidateCache("erp:invoices", "erp:orders", "erp:stock", "erp:bootstrap");
   return listInvoices();
+}
+
+/**
+ * Adds (positive) or removes (negative) boxes from a vehicle's current stock.
+ * Throws if the vehicle would go below zero, so an edit can never sell stock that is not in the van.
+ */
+export async function adjustVehicleStock(tx: Prisma.TransactionClient, vehicleId: string, deltaByProductId: Map<string, number>, userId: string) {
+  const changes = [...deltaByProductId.entries()].filter(([, delta]) => delta !== 0);
+  if (!changes.length) return;
+  const rows = await tx.$queryRaw<{ id: string; productId: string; quantityBoxes: number }[]>`
+    SELECT "id", "productId", "quantityBoxes" FROM "stock_transactions"
+    WHERE "referenceType" = 'MANUAL' AND "referenceId" = ${`delivery-stock:${vehicleId}`}
+    ORDER BY "transactionDate" DESC
+    FOR UPDATE
+  `;
+  const byProduct = new Map<string, { id: string; quantityBoxes: number }>();
+  for (const row of rows) if (!byProduct.has(row.productId)) byProduct.set(row.productId, row);
+  for (const [productId, delta] of changes) {
+    const row = byProduct.get(productId);
+    const next = (row?.quantityBoxes ?? 0) + delta;
+    if (next < 0) {
+      const product = await tx.product.findUnique({ where: { id: productId }, select: { invoicePrintName: true } });
+      throw Object.assign(new Error(`Not enough stock for ${product?.invoicePrintName ?? "this product"}. In vehicle: ${row?.quantityBoxes ?? 0}.`), { status: 409 });
+    }
+    if (row) {
+      await tx.stockTransaction.update({ where: { id: row.id }, data: { quantityBoxes: next, transactionDate: new Date() } });
+    } else {
+      await tx.stockTransaction.create({
+        data: {
+          productId,
+          transactionType: StockTransactionType.ADJUSTMENT,
+          quantityBoxes: next,
+          referenceType: ReferenceType.MANUAL,
+          referenceId: `delivery-stock:${vehicleId}`,
+          createdByUserId: userId,
+          notes: "Delivery vehicle stock snapshot"
+        }
+      });
+    }
+  }
+}
+
+/** Party balance excluding the invoice being created: opening balance + unpaid invoice balances. */
+export async function partyOutstanding(tx: Prisma.TransactionClient, partyId: string, openingBalance: Prisma.Decimal | number) {
+  const aggregate = await tx.invoice.aggregate({ where: { partyId }, _sum: { balanceAmount: true } });
+  return Math.round((toNumber(openingBalance) + toNumber(aggregate._sum.balanceAmount)) * 100) / 100;
+}
+
+/** Recomputes paid/balance/status from the payments table so they can never drift. */
+export async function syncInvoicePaymentTotals(tx: Prisma.TransactionClient, invoiceId: string) {
+  await tx.$executeRaw`
+    UPDATE "invoices" AS i
+    SET "paidAmount" = LEAST(i."totalAmount", p.paid),
+        "balanceAmount" = GREATEST(0, i."totalAmount" - p.paid),
+        "paymentStatus" = (CASE WHEN p.paid <= 0 THEN 'UNPAID' WHEN p.paid >= i."totalAmount" THEN 'PAID' ELSE 'PARTIALLY_PAID' END)::"InvoicePaymentStatus",
+        "updatedAt" = NOW()
+    FROM (SELECT COALESCE(SUM("amount"), 0) AS paid FROM "payments" WHERE "invoiceId" = ${invoiceId}) AS p
+    WHERE i."id" = ${invoiceId}
+  `;
 }
 
 export async function listDeliveryStock() {
@@ -474,6 +590,7 @@ export async function listDeliveryStock() {
       const key = `${vehicleId}:${transaction.product.sku}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      if (transaction.quantityBoxes <= 0) continue;
       stock.push({
         vehicleId,
         sku: transaction.product.sku,

@@ -5,34 +5,24 @@ import type { Route } from "next";
 import { useEffect, useMemo, useState } from "react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
-import { copy } from "@/lib/content";
-import { createId } from "@/lib/id";
-import { displayPackSize, productMatchesCategory } from "@/lib/products";
-import { deliveryUserForVehicle } from "@/lib/operations";
-import { ensureSelectedPartyOption, rankedPartyOptions } from "@/lib/party-search";
-import { useMasterData } from "@/lib/use-master-data";
-import {
-  LocalOrder,
-  createOrderItem,
-  makeNextOrderNumber,
-  recalculateOrder
-} from "@/lib/local-erp";
+import { orderStatusLabel, orderStatusTone } from "@/lib/order-status";
+import { LocalOrder } from "@/lib/local-erp";
 
-type DraftOrderLine = {
-  id: string;
-  sku: string;
-  boxes: number;
-};
+type TabKey = "marketing" | "ready-stock" | "delivered" | "to-deliver" | "sent";
 
-let draftLineCounter = 0;
+const pendingStatuses = new Set<LocalOrder["status"]>(["DRAFT", "CONFIRMED", "DISPATCHED"]);
+const isDelivered = (order: LocalOrder) => order.status === "DELIVERED" || order.status === "BILLED";
 
-function createDraftLine(sku = ""): DraftOrderLine {
-  draftLineCounter += 1;
-  return {
-    id: `draft-line-${draftLineCounter}`,
-    sku,
-    boxes: 1
-  };
+function money(value: number) {
+  return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
+function shortTime(value: string) {
+  const date = new Date(value);
+  const today = new Date().toDateString() === date.toDateString();
+  return today
+    ? date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
 function OrderCardList({
@@ -52,23 +42,23 @@ function OrderCardList({
     <div className="order-card-list">
       {orders.map((order) => {
         const invoice = invoices.find((item) => item.orderId === order.id || item.orderNumber === order.orderNumber);
-        const href = order.status === "BILLED" && invoice
-          ? `/invoices/${invoice.id}/edit`
-          : `/order-details/${order.id}`;
+        const href = isDelivered(order) && invoice ? `/invoices/${invoice.id}` : `/order-details/${order.id}`;
+        const sourceLabel = order.source === "MARKETING" ? "Marketing" : order.source === "BACK_OFFICE" ? "Back Office" : "Ready Stock";
 
         return (
           <Link href={href as Route} className="active-order-card" key={order.id}>
             <div className="active-order-main">
               <strong>{order.partyName}</strong>
-              <span className={`status status-${order.status.toLowerCase()}`}>{order.status}</span>
-              {showSource ? (
-                <small className={`order-source source-${(order.source ?? "READY_STOCK").toLowerCase().replace("_", "-")}`}>
-                  {order.source === "MARKETING" ? "Marketing" : order.source === "BACK_OFFICE" ? "Back Office" : "Ready Stock"}
-                  {order.createdByName ? ` · ${order.createdByName}` : ""}
-                </small>
-              ) : null}
+              <small className="active-order-meta">
+                {order.orderNumber} · {shortTime(order.createdAt)}
+                {showSource ? ` · ${order.createdByName ?? sourceLabel}` : ""}
+                {order.status === "DISPATCHED" && order.assignedVehicleNumber ? ` · ${order.assignedVehicleNumber}` : ""}
+              </small>
             </div>
-            <strong className="active-order-price">₹{order.totalAmount.toLocaleString("en-IN")}</strong>
+            <div className="active-order-side">
+              <strong className="active-order-price">{money(order.totalAmount)}</strong>
+              <span className={`status status-${orderStatusTone(order.status)}`}>{orderStatusLabel(order.status)}</span>
+            </div>
           </Link>
         );
       })}
@@ -76,310 +66,102 @@ function OrderCardList({
   );
 }
 
+function Tabs({ tabs, active, onChange }: { tabs: { key: TabKey; label: string; count: number }[]; active: TabKey; onChange: (key: TabKey) => void }) {
+  return (
+    <div className="segmented-tabs" role="tablist">
+      {tabs.map((tab) => (
+        <button
+          key={tab.key}
+          type="button"
+          role="tab"
+          aria-selected={tab.key === active}
+          className={tab.key === active ? "active" : undefined}
+          onClick={() => onChange(tab.key)}
+        >
+          <span>{tab.label}</span>
+          <b>{tab.count}</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function OrderWorkspace() {
-  const { parties, products, productCategoryTiles, starterParty, starterProduct, isLoading: isMasterDataLoading } = useMasterData();
-  const { role, session, activeDeliveryVehicleId, deliveryVehicles } = useActiveRole();
-  const { orders, invoices, setOrders } = useErpStore();
-  const [isOpen, setIsOpen] = useState(false);
-  const [partyNumber, setPartyNumber] = useState("");
-  const [lines, setLines] = useState<DraftOrderLine[]>([]);
-  const [search, setSearch] = useState("");
-  const [productSearch, setProductSearch] = useState("");
-  const [selectedProductCategory, setSelectedProductCategory] = useState("ALL");
-  const [assignedVehicleId, setAssignedVehicleId] = useState(deliveryVehicles[0]?.id ?? activeDeliveryVehicleId);
-  const [vehicleFilter, setVehicleFilter] = useState("ALL");
-
-  const partyOptions = useMemo(() => {
-    const selected = parties.find((party) => party.partyNumber === partyNumber);
-    return ensureSelectedPartyOption(rankedPartyOptions(parties, search), selected);
-  }, [parties, partyNumber, search]);
-
-  useEffect(() => {
-    if (!partyNumber && starterParty) setPartyNumber(starterParty.partyNumber);
-  }, [partyNumber, starterParty]);
-
-  const selectedParty = parties.find((party) => party.partyNumber === partyNumber) ?? starterParty;
-  const productOptions = useMemo(() => {
-    const query = productSearch.trim().toLowerCase();
-    const source = products.filter((product) => productMatchesCategory(product, selectedProductCategory));
-
-    return source
-      .filter((product) =>
-        query
-          ? [product.name, product.invoicePrintName, product.sku, product.category].some((value) => value.toLowerCase().includes(query))
-          : true
-      )
-      .slice(0, 120);
-  }, [products, productSearch, selectedProductCategory]);
-  const previewItems = products.length
-    ? lines
-      .filter((line) => line.boxes > 0)
-      .map((line) => createOrderItem(line.sku, line.boxes, products))
-    : [];
-  const previewTotal = recalculateOrder(previewItems);
-  const totalBoxes = lines.reduce((total, line) => total + line.boxes, 0);
-  const selectedCategory = productCategoryTiles.find((category) => category.id === selectedProductCategory) ?? productCategoryTiles[0];
-  const isSalesDelivery = role === "DELIVERY";
+  const { role, session, activeDeliveryVehicleId } = useActiveRole();
+  const { orders, invoices, isLoaded } = useErpStore();
+  const isDelivery = role === "DELIVERY";
   const isMarketing = role === "MARKETING";
   const isBackOfficeView = role === "BACK_OFFICE" || role === "ADMIN";
-  const effectiveAssignedVehicleId = isSalesDelivery || isMarketing ? activeDeliveryVehicleId : assignedVehicleId;
-  const assignedVehicle = deliveryVehicles.find((vehicle) => vehicle.id === effectiveAssignedVehicleId) ?? deliveryVehicles[0];
-  const assignedDeliveryPerson = assignedVehicle ? deliveryUserForVehicle(assignedVehicle.id, assignedVehicle) : null;
-  const scopedOrders = orders.filter((order) => {
-    if (isSalesDelivery) return order.assignedVehicleId === activeDeliveryVehicleId;
-    if (isMarketing) {
-      return order.source === "MARKETING" && (order.createdByUsername === session?.username || order.assignedVehicleId === activeDeliveryVehicleId);
-    }
-    if (vehicleFilter === "ALL") return true;
-    return order.assignedVehicleId === vehicleFilter;
-  });
-  const pendingStatuses = new Set<LocalOrder["status"]>(["DRAFT", "CONFIRMED", "DISPATCHED"]);
-  const pendingMarketingOrders = scopedOrders.filter((order) => order.source === "MARKETING" && pendingStatuses.has(order.status));
-  const pendingReadyStockOrders = scopedOrders.filter((order) => order.source !== "MARKETING" && pendingStatuses.has(order.status));
-  const deliveredOrders = scopedOrders.filter((order) => order.status === "DELIVERED" || order.status === "BILLED");
+  const [tab, setTab] = useState<TabKey>(isBackOfficeView ? "marketing" : isMarketing ? "sent" : "to-deliver");
 
-  function saveOrder() {
-    const items = previewItems;
-    if (!items.length || !selectedParty || !assignedVehicle || !assignedDeliveryPerson) return;
+  useEffect(() => {
+    const view = new URLSearchParams(window.location.search).get("view");
+    if (view === "delivered" || view === "marketing" || view === "ready-stock" || view === "to-deliver") setTab(view);
+  }, []);
 
-    const nextOrder: LocalOrder = {
-      id: createId("order"),
-      orderNumber: makeNextOrderNumber(orders),
-      partyNumber: selectedParty.partyNumber,
-      partyName: selectedParty.name,
-      phone: selectedParty.phone,
-      routeCode: selectedParty.routeCode,
-      assignedDeliveryPersonId: assignedDeliveryPerson.id,
-      assignedDeliveryPersonName: assignedDeliveryPerson.name,
-      source: isMarketing ? "MARKETING" : isSalesDelivery ? "READY_STOCK" : "BACK_OFFICE",
-      createdByUsername: session?.username,
-      createdByName: session?.displayName,
-      submittedToBackOfficeAt: new Date().toISOString(),
-      assignedVehicleId: assignedVehicle.id,
-      assignedVehicleNumber: assignedVehicle.number,
-      status: "CONFIRMED",
-      createdAt: new Date().toISOString(),
-      items,
-      totalAmount: recalculateOrder(items)
-    };
+  const scopedOrders = useMemo(() => orders.filter((order) => {
+    if (isDelivery) return order.assignedVehicleId === activeDeliveryVehicleId;
+    if (isMarketing) return order.source === "MARKETING" && order.createdByUsername === session?.username;
+    return true;
+  }), [activeDeliveryVehicleId, isDelivery, isMarketing, orders, session?.username]);
 
-    const nextOrders = [nextOrder, ...orders];
-    setOrders(nextOrders);
-    setIsOpen(false);
-    setLines([]);
-  }
+  const pendingMarketing = scopedOrders.filter((order) => order.source === "MARKETING" && pendingStatuses.has(order.status));
+  const pendingReadyStock = scopedOrders.filter((order) => order.source !== "MARKETING" && pendingStatuses.has(order.status));
+  const pending = scopedOrders.filter((order) => pendingStatuses.has(order.status));
+  const delivered = scopedOrders.filter(isDelivered);
 
-  function quantityForProduct(sku: string) {
-    return lines.find((line) => line.sku === sku)?.boxes ?? 0;
-  }
+  const tabs = isBackOfficeView
+    ? [
+        { key: "marketing" as const, label: "Marketing", count: pendingMarketing.length },
+        { key: "ready-stock" as const, label: "Ready Stock", count: pendingReadyStock.length },
+        { key: "delivered" as const, label: "Delivered", count: delivered.length }
+      ]
+    : isMarketing
+      ? [
+          { key: "sent" as const, label: "Pending", count: pending.length },
+          { key: "delivered" as const, label: "Delivered", count: delivered.length }
+        ]
+      : [
+          { key: "to-deliver" as const, label: "To deliver", count: pending.length },
+          { key: "delivered" as const, label: "Delivered", count: delivered.length }
+        ];
 
-  function setProductQuantity(sku: string, boxes: number) {
-    const nextBoxes = Math.max(0, Number.isFinite(boxes) ? boxes : 0);
-    setLines((currentLines) => {
-      const cleanLines = currentLines.filter((line) => line.boxes > 0);
-      if (cleanLines.some((line) => line.sku === sku)) {
-        return cleanLines
-          .map((line) => (line.sku === sku ? { ...line, boxes: nextBoxes } : line))
-          .filter((line) => line.boxes > 0);
-      }
-      if (nextBoxes <= 0) return cleanLines;
-      return [...cleanLines, { id: createDraftLine(starterProduct?.sku).id, sku, boxes: nextBoxes }];
-    });
-  }
+  const visibleOrders =
+    tab === "marketing" ? pendingMarketing
+      : tab === "ready-stock" ? pendingReadyStock
+        : tab === "delivered" ? delivered
+          : pending;
 
-  if (!selectedParty || !assignedVehicle || !assignedDeliveryPerson) {
-    return <div className="panel empty-state">{isMasterDataLoading ? copy.common.loading : "Party or delivery vehicle master is empty."}</div>;
-  }
+  const emptyText =
+    tab === "marketing" ? "No pending Marketing orders."
+      : tab === "ready-stock" ? "No pending Ready Stock orders."
+        : tab === "delivered" ? "Nothing delivered yet."
+          : isMarketing ? "No orders collected yet. Tap Add Order to start."
+            : "No orders waiting for delivery.";
 
   return (
     <>
-      <header className="page-header hero-panel">
+      <header className="page-header page-header-compact">
         <div>
-          <p className="eyebrow">{isBackOfficeView ? "Back Office" : isMarketing ? "Marketing" : copy.orders.eyebrow}</p>
-          <h1>{isBackOfficeView ? "Order Desk" : isMarketing ? "Collected Orders" : copy.orders.title}</h1>
+          <h1>{isBackOfficeView ? "Orders" : isMarketing ? "My Orders" : "Orders"}</h1>
+          <p>{isBackOfficeView ? "Assign pending orders and track deliveries" : isMarketing ? "Orders you collected today and earlier" : "Deliver orders assigned to your vehicle"}</p>
         </div>
         {role !== "BACK_OFFICE" ? (
-          <Link className="button primary glow" href="/orders/new">
-            {isMarketing ? "Add Order" : copy.orders.newOrder}
+          <Link className="button primary" href="/orders/new">
+            {isMarketing ? "Add Order" : "New Order"}
           </Link>
         ) : null}
       </header>
 
-      {isBackOfficeView ? (
-        <section className="order-queue-stack">
-          <div className="panel elevated order-queue-panel">
-            <div className="section-toolbar">
-              <div><p className="eyebrow">Pending Order List</p><h2>Marketing</h2></div>
-              <span className="queue-count">{pendingMarketingOrders.length}</span>
-            </div>
-            <OrderCardList orders={pendingMarketingOrders} invoices={invoices} emptyText="No pending Marketing orders." showSource />
-          </div>
-          <div className="panel elevated order-queue-panel">
-            <div className="section-toolbar">
-              <div><p className="eyebrow">Pending Order List</p><h2>Ready Stock</h2></div>
-              <span className="queue-count">{pendingReadyStockOrders.length}</span>
-            </div>
-            <OrderCardList orders={pendingReadyStockOrders} invoices={invoices} emptyText="No pending Ready Stock orders." showSource />
-          </div>
-          <div className="panel elevated order-queue-panel">
-            <div className="section-toolbar">
-              <div><p className="eyebrow">Completed</p><h2>Delivered Order List</h2></div>
-              <span className="queue-count">{deliveredOrders.length}</span>
-            </div>
-            <OrderCardList orders={deliveredOrders} invoices={invoices} emptyText="No delivered orders yet." showSource />
-          </div>
-        </section>
-      ) : (
-        <section className="grid content-grid table-first-layout">
-          <div className="panel elevated">
-            <div className="section-toolbar">
-              <h2>{isMarketing ? "Orders sent to Back Office" : copy.orders.activeOrders}</h2>
-            </div>
-            <OrderCardList orders={scopedOrders} invoices={invoices} emptyText={isMarketing ? "No Marketing orders collected yet." : copy.orders.noOrders} />
-          </div>
-        </section>
-      )}
+      <Tabs tabs={tabs} active={tab} onChange={setTab} />
 
-      {isOpen ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card order-modal-card">
-            <header>
-              <div>
-                <p className="eyebrow">{copy.orders.newOrder}</p>
-                <h2>{copy.orders.createPartyOrder}</h2>
-                <p>{copy.orders.choosePartyFirst}</p>
-              </div>
-              <button className="icon-button" onClick={() => setIsOpen(false)} aria-label={copy.orders.closeOrderModal}>
-                ×
-              </button>
-            </header>
-
-            <div className="order-modal-layout">
-              <section className="order-party-panel">
-                <p className="eyebrow">{copy.orders.partyDetails}</p>
-                <div className="field">
-                  <label>{copy.orders.searchParty}</label>
-                  <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={copy.orders.searchPlaceholder} />
-                </div>
-                <div className="field">
-                  <label>{copy.orders.party}</label>
-                  <select value={partyNumber} onChange={(event) => setPartyNumber(event.target.value)}>
-                    {partyOptions.map((party) => (
-                      <option key={party.partyNumber} value={party.partyNumber}>
-                        {party.name} ({party.routeCode})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="party-quick-list" aria-label={copy.orders.matchingParties}>
-                  {partyOptions.slice(0, 6).map((party) => (
-                    <button
-                      type="button"
-                      key={party.partyNumber}
-                      className={party.partyNumber === partyNumber ? "active" : undefined}
-                      onClick={() => setPartyNumber(party.partyNumber)}
-                    >
-                      <strong>{party.name}</strong>
-                      <span>{party.partyNumber} · {party.routeCode || copy.common.missing} · {party.phone || copy.common.missing}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="party-selected-card">
-                  <strong>{selectedParty.name}</strong>
-                  <span>{copy.orders.beat}: {selectedParty.routeCode}</span>
-                  <span>{copy.orders.phone}: {selectedParty.phone || copy.common.missing}</span>
-                </div>
-                {isSalesDelivery ? (
-                  <div className="party-selected-card">
-                    <strong>{assignedVehicle.number}</strong>
-                    <span>{copy.orders.salesLockedDelivery}</span>
-                  </div>
-                ) : (
-                  <div className="field">
-                    <label>{copy.orders.vehicle}</label>
-                    <select value={assignedVehicleId} onChange={(event) => setAssignedVehicleId(event.target.value)}>
-                      {deliveryVehicles.map((vehicle) => (
-                        <option key={vehicle.id} value={vehicle.id}>
-                          {vehicle.number}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </section>
-
-              <section className="order-lines-panel">
-                <div className="order-lines-heading">
-                  <div>
-                    <p className="eyebrow">{copy.orders.itemLines}</p>
-                    <h3>{copy.orders.itemLinesHelp}</h3>
-                  </div>
-                  <div className="catalog-estimate">
-                    <span>{copy.orders.estimatedTotal}</span>
-                    <strong>₹{previewTotal.toLocaleString("en-IN")}</strong>
-                  </div>
-                </div>
-
-                <div className="category-tile-grid order-category-grid" aria-label="Product categories">
-                  {productCategoryTiles.map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      className={`category-tile category-${item.tone} ${selectedProductCategory === item.id ? "active" : ""}`}
-                      onClick={() => setSelectedProductCategory(item.id)}
-                    >
-                      <span>{item.label}</span>
-                      <small>{item.count} {copy.orders.totalItems.toLowerCase()}</small>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="field product-search-field">
-                  <label>{copy.orders.searchProduct} · {selectedCategory.label}</label>
-                  <input value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder={copy.orders.searchProductPlaceholder} />
-                </div>
-
-                <div className="catalog-product-list">
-                  {productOptions.map((product) => {
-                    const quantity = quantityForProduct(product.sku);
-                    const item = createOrderItem(product.sku, quantity, products);
-
-                    return (
-                      <article className={`catalog-product-row ${quantity > 0 ? "selected" : ""}`} key={product.sku}>
-                        <div className="catalog-product-copy">
-                          <strong>{product.invoicePrintName}</strong>
-                          <span>
-                            {displayPackSize(product)} · ₹{product.defaultPricePerBox.toLocaleString("en-IN")} {copy.common.perBox}
-                          </span>
-                        </div>
-                        <div className="quantity-stepper">
-                          <button type="button" onClick={() => setProductQuantity(product.sku, quantity - 1)} aria-label={copy.orders.decreaseBoxes}>−</button>
-                          <input value={quantity} min={0} inputMode="numeric" onChange={(event) => setProductQuantity(product.sku, Number(event.target.value) || 0)} />
-                          <button type="button" onClick={() => setProductQuantity(product.sku, quantity + 1)} aria-label={copy.orders.increaseBoxes}>+</button>
-                        </div>
-                        <strong className="catalog-line-total">₹{item.lineTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            </div>
-
-            <footer className="modal-actions">
-              <div className="order-summary-bar">
-                <span>{copy.orders.orderSummary}</span>
-                <strong>{copy.orders.estimatedTotal}: ₹{previewTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
-                <span>{lines.length} {copy.orders.totalItems} · {totalBoxes} {copy.orders.totalBoxes}</span>
-                {!previewItems.length ? <em>{copy.orders.emptyLineWarning}</em> : null}
-              </div>
-              <div className="modal-action-buttons">
-                <button className="button secondary" onClick={() => setIsOpen(false)}>{copy.common.cancel}</button>
-                <button className="button primary" onClick={saveOrder} disabled={!previewItems.length}>{copy.orders.saveOrder}</button>
-              </div>
-            </footer>
-          </div>
-        </div>
-      ) : null}
+      <section className="panel order-queue-panel">
+        {!isLoaded ? (
+          <div className="table-empty">Loading orders…</div>
+        ) : (
+          <OrderCardList orders={visibleOrders} invoices={invoices} emptyText={emptyText} showSource={isBackOfficeView} />
+        )}
+      </section>
     </>
   );
 }

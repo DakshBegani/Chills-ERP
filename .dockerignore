@@ -1,9 +1,25 @@
 .git
+.gitignore
 .next
+.next[ ]*
 node_modules
+node_modules[ ]*
+out
 dist
+build
 coverage
 *.log
 *.tsbuildinfo
+*.tgz
+
+# Secrets must never enter the build context.
 .env
-.env.local
+.env.*
+!.env.example
+
+# Native shells and local tooling are not part of the server image.
+android
+ios
+.vercel
+Claude outputs
+docs

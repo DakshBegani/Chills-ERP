@@ -6,11 +6,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { useActiveRole } from "@/components/AppProviders";
+import { useConfirm } from "@/components/Confirmation";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { copy } from "@/lib/content";
-import { createOrderItem, DeliveryInvoiceDraft, recalculateOrder, storageKeys } from "@/lib/local-erp";
+import { storageKeys } from "@/lib/local-erp";
 import { displayPackSize, productMatchesCategory } from "@/lib/products";
 import { useMasterData } from "@/lib/use-master-data";
+import { CategoryScreen } from "@/components/catalog/CatalogFlow";
 
 type ProductQuantityWorkspaceProps = {
   mode: "invoice" | "stock";
@@ -21,6 +23,8 @@ type QuantityMap = Record<string, number>;
 type StockDraft = {
   vehicleId: string;
   quantities: QuantityMap;
+  /** Signature of the stock the draft started from; if stock changed since (e.g. a sale), the draft is discarded. */
+  base?: string;
 };
 
 function categorySlug(categoryId: string) {
@@ -31,35 +35,34 @@ function categoryIdFromSlug(slug: string) {
   return slug.toUpperCase().replaceAll("-", "_");
 }
 
-function readStockDraft(vehicleId: string): QuantityMap | null {
+function readStockDraft(vehicleId: string, base: string): QuantityMap | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(storageKeys.deliveryStockDraft);
     if (!raw) return null;
     const draft = JSON.parse(raw) as StockDraft;
-    return draft.vehicleId === vehicleId ? draft.quantities : null;
+    return draft.vehicleId === vehicleId && draft.base === base ? draft.quantities : null;
   } catch {
     return null;
   }
 }
 
-function writeStockDraft(vehicleId: string, quantities: QuantityMap) {
-  window.localStorage.setItem(storageKeys.deliveryStockDraft, JSON.stringify({ vehicleId, quantities } satisfies StockDraft));
+function writeStockDraft(vehicleId: string, quantities: QuantityMap, base: string) {
+  try {
+    window.localStorage.setItem(storageKeys.deliveryStockDraft, JSON.stringify({ vehicleId, quantities, base } satisfies StockDraft));
+  } catch {
+    // Draft saving is a convenience only.
+  }
+}
+
+function stockSignature(items: { sku: string; boxes: number }[]) {
+  return items.map((item) => `${item.sku}:${item.boxes}`).sort().join("|");
 }
 
 function clearStockDraft() {
   window.localStorage.removeItem(storageKeys.deliveryStockDraft);
 }
 
-function readDraft(): DeliveryInvoiceDraft | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(storageKeys.deliveryInvoiceDraft);
-    return raw ? (JSON.parse(raw) as DeliveryInvoiceDraft) : null;
-  } catch {
-    return null;
-  }
-}
 
 function useStockDraftQuantities() {
   const { activeDeliveryVehicleId } = useActiveRole();
@@ -70,20 +73,21 @@ function useStockDraftQuantities() {
   );
   const [quantities, setQuantities] = useState<QuantityMap>({});
   const [isReady, setIsReady] = useState(false);
+  const base = useMemo(() => stockSignature(stockForVehicle), [stockForVehicle]);
 
   useEffect(() => {
     if (!isLoaded) return;
-    const savedDraft = readStockDraft(activeDeliveryVehicleId);
+    const savedDraft = readStockDraft(activeDeliveryVehicleId, base);
     const nextQuantities = savedDraft ?? Object.fromEntries(stockForVehicle.map((item) => [item.sku, item.boxes]));
     setQuantities(nextQuantities);
-    writeStockDraft(activeDeliveryVehicleId, nextQuantities);
+    writeStockDraft(activeDeliveryVehicleId, nextQuantities, base);
     setIsReady(true);
-  }, [activeDeliveryVehicleId, isLoaded, stockForVehicle]);
+  }, [activeDeliveryVehicleId, base, isLoaded, stockForVehicle]);
 
   function updateQuantity(sku: string, nextValue: number) {
     setQuantities((current) => {
-      const next = { ...current, [sku]: Math.max(0, nextValue || 0) };
-      writeStockDraft(activeDeliveryVehicleId, next);
+      const next = { ...current, [sku]: Math.max(0, Math.floor(nextValue) || 0) };
+      writeStockDraft(activeDeliveryVehicleId, next, base);
       return next;
     });
   }
@@ -141,7 +145,8 @@ function StockCategoryPickerWorkspace() {
 
 export function StockCategoryWorkspace({ categoryId }: { categoryId: string }) {
   const router = useRouter();
-  const { stock, saveStock } = useErpStore();
+  const confirm = useConfirm();
+  const { saveVehicleStock } = useErpStore();
   const { products, productCategoryTiles, isLoading } = useMasterData();
   const { activeDeliveryVehicleId, quantities, updateQuantity, isReady } = useStockDraftQuantities();
   const [query, setQuery] = useState("");
@@ -173,13 +178,15 @@ export function StockCategoryWorkspace({ categoryId }: { categoryId: string }) {
     if (isSaving) return;
     setIsSaving(true);
     setMessage("Saving stock...");
-    const nextForVehicle = Object.entries(quantities)
+    const items = Object.entries(quantities)
       .filter(([, boxes]) => boxes > 0)
-      .map(([sku, boxes]) => ({ vehicleId: activeDeliveryVehicleId, sku, boxes, updatedAt: new Date().toISOString() }));
+      .map(([sku, boxes]) => ({ sku, boxes }));
     try {
-      await saveStock([...stock.filter((item) => item.vehicleId !== activeDeliveryVehicleId), ...nextForVehicle]);
+      // Only this vehicle's stock is replaced; the server also records what was loaded for the daily report.
+      await saveVehicleStock(activeDeliveryVehicleId, items);
       clearStockDraft();
-      router.push("/delivery/stock");
+      confirm("Stock updated", `${items.reduce((total, item) => total + item.boxes, 0)} boxes in vehicle`);
+      router.replace("/" as Route);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save stock. Please try again.");
       setIsSaving(false);
@@ -281,182 +288,8 @@ export function StockCategoryWorkspace({ categoryId }: { categoryId: string }) {
   );
 }
 
-function LegacyProductQuantityWorkspace({ mode }: ProductQuantityWorkspaceProps) {
-  const router = useRouter();
-  const { activeDeliveryVehicleId } = useActiveRole();
-  const { stock, setStock, isLoaded } = useErpStore();
-  const { parties, products, productCategoryTiles, starterParty, isLoading: isMasterDataLoading } = useMasterData();
-  const [category, setCategory] = useState(mode === "stock" ? "" : "ALL");
-  const [query, setQuery] = useState("");
-  const stockForVehicle = useMemo(() => stock.filter((item) => item.vehicleId === activeDeliveryVehicleId), [activeDeliveryVehicleId, stock]);
-  const [quantities, setQuantities] = useState<QuantityMap>(() => {
-    if (mode === "stock") {
-      return Object.fromEntries(stockForVehicle.map((item) => [item.sku, item.boxes]));
-    }
-    const draft = readDraft();
-    return Object.fromEntries((draft?.items ?? []).map((item) => [item.sku, item.boxes]));
-  });
-  const stockBySku = useMemo(() => Object.fromEntries(stockForVehicle.map((item) => [item.sku, item.boxes])), [stockForVehicle]);
-
-  useEffect(() => {
-    if (!isLoaded || mode !== "stock") return;
-    setQuantities(Object.fromEntries(stockForVehicle.map((item) => [item.sku, item.boxes])));
-  }, [isLoaded, mode, stockForVehicle]);
-
-  const filteredProducts = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return products.filter((product) => {
-      const matchesCategory = productMatchesCategory(product, category);
-      const matchesQuery = !normalizedQuery || [product.name, product.invoicePrintName, product.sku].some((value) => value.toLowerCase().includes(normalizedQuery));
-      return matchesCategory && matchesQuery;
-    });
-  }, [category, products, query]);
-
-  const estimatedItems = products.length
-    ? Object.entries(quantities)
-      .filter(([, boxes]) => boxes > 0)
-      .map(([sku, boxes]) => createOrderItem(sku, boxes, products))
-    : [];
-
-  function updateQuantity(sku: string, nextValue: number) {
-    setQuantities((current) => ({ ...current, [sku]: Math.max(0, nextValue || 0) }));
-  }
-
-  function save() {
-    if (mode === "stock") {
-      const nextForVehicle = Object.entries(quantities)
-        .filter(([, boxes]) => boxes > 0)
-        .map(([sku, boxes]) => ({
-          vehicleId: activeDeliveryVehicleId,
-          sku,
-          boxes,
-          updatedAt: new Date().toISOString()
-        }));
-      setStock([...stock.filter((item) => item.vehicleId !== activeDeliveryVehicleId), ...nextForVehicle]);
-      router.push("/delivery/stock");
-      return;
-    }
-
-    const draft = readDraft();
-    const fallbackParty = draft?.partyNumber || "";
-    const items = Object.entries(quantities)
-      .filter(([, boxes]) => boxes > 0)
-      .map(([sku, boxes]) => createOrderItem(sku, boxes, products));
-
-    window.localStorage.setItem(
-      storageKeys.deliveryInvoiceDraft,
-      JSON.stringify({
-        partyNumber: fallbackParty,
-        vehicleId: activeDeliveryVehicleId,
-        items
-      } satisfies DeliveryInvoiceDraft)
-    );
-    router.push("/delivery/invoice/new");
-  }
-
-  const selectedCount = Object.values(quantities).filter((value) => value > 0).length;
-  const totalBoxes = Object.values(quantities).reduce((sum, value) => sum + value, 0);
-  const estimatedTotal = recalculateOrder(estimatedItems);
-  const visibleCategoryTiles = mode === "stock"
-    ? productCategoryTiles.filter((item) => item.id !== "ALL")
-    : productCategoryTiles;
-  const selectedCategory = productCategoryTiles.find((item) => item.id === category);
-
-  if (!productCategoryTiles.length || !products.length) {
-    return <div className="panel empty-state">{isMasterDataLoading ? copy.common.loading : "Product master is empty."}</div>;
-  }
-
-  return (
-    <>
-      <header className="detail-hero mobile-invoice-hero">
-        <div>
-          <button className="detail-back-link" onClick={() => router.back()}>{copy.common.back}</button>
-          <p className="eyebrow">{mode === "stock" ? copy.delivery.stockEyebrow : copy.delivery.invoiceEyebrow}</p>
-          <h1>{mode === "stock" ? copy.delivery.editStock : copy.delivery.addItems}</h1>
-        </div>
-        {mode === "invoice" ? (
-          <div className="detail-hero-metrics">
-            <span>{copy.orders.totalItems}<strong>{selectedCount}</strong></span>
-            <span>{copy.orders.totalBoxes}<strong>{totalBoxes}</strong></span>
-          </div>
-        ) : null}
-      </header>
-
-      <section className={`product-picker-shell ${mode === "stock" ? "stock-product-picker" : ""}`}>
-        <div className="category-tile-grid">
-          {visibleCategoryTiles.map((item) => (
-            <button
-              key={item.id}
-              className={`category-tile category-${item.tone} ${category === item.id ? "active" : ""}`}
-              onClick={() => setCategory(item.id)}
-            >
-              <span>{item.label}</span>
-              <small>{item.count} {copy.orders.totalItems.toLowerCase()}</small>
-            </button>
-          ))}
-        </div>
-
-        {selectedCategory ? (
-          <>
-            <div className="field product-search-field">
-              <label>{selectedCategory.label}</label>
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={copy.orders.searchProductPlaceholder} />
-            </div>
-
-            <div className="product-quantity-list">
-              {filteredProducts.map((product) => {
-            const quantity = quantities[product.sku] ?? 0;
-            const availableStock = stockBySku[product.sku] ?? 0;
-            return (
-              <article className="product-quantity-row" key={product.sku}>
-                <div className="product-row-main">
-                  <div className="product-row-thumbnail" aria-hidden="true">
-                    <img src="/brand/chills-logo.png" alt="" />
-                  </div>
-                  <div className="product-row-copy">
-                    <strong>{product.invoicePrintName}</strong>
-                    <span>
-                      {product.category} | {displayPackSize(product)} | ₹{product.defaultPricePerBox.toLocaleString("en-IN")}
-                      {mode === "invoice" ? ` | Stock ${availableStock}` : ""}
-                    </span>
-                  </div>
-                </div>
-                <div className="quantity-stepper">
-                  <button type="button" onClick={() => updateQuantity(product.sku, quantity - 1)} aria-label={copy.orders.decreaseBoxes}>−</button>
-                  <input value={quantity} inputMode="numeric" onChange={(event) => updateQuantity(product.sku, Number(event.target.value))} />
-                  <button type="button" onClick={() => updateQuantity(product.sku, quantity + 1)} aria-label={copy.orders.increaseBoxes}>+</button>
-                </div>
-                {mode === "invoice" && quantity > availableStock ? (
-                  <small className="stock-warning">Only {availableStock} boxes loaded</small>
-                ) : null}
-                {mode === "invoice" ? (
-                  <strong className="product-row-price">₹{createOrderItem(product.sku, quantity, products).lineTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
-                ) : null}
-              </article>
-            );
-              })}
-            </div>
-          </>
-        ) : null}
-      </section>
-
-      <div className={`mobile-sticky-action ${mode === "stock" ? "stock-action-bar" : ""}`}>
-        {mode === "stock" ? (
-          <button className="button secondary" onClick={() => router.push("/delivery/stock")}>View Stock</button>
-        ) : (
-          <div className="sticky-estimate">
-            <span>{copy.orders.estimatedTotal}</span>
-            <strong>₹{estimatedTotal.toLocaleString("en-IN")}</strong>
-            <small>{selectedCount} {copy.orders.totalItems.toLowerCase()} | {totalBoxes} {copy.orders.totalBoxes.toLowerCase()}</small>
-          </div>
-        )}
-        <button className="button primary glow" onClick={save}>{mode === "stock" ? copy.delivery.saveStock : copy.delivery.saveItems}</button>
-      </div>
-    </>
-  );
-}
-
 export function ProductQuantityWorkspace({ mode }: ProductQuantityWorkspaceProps) {
+  // Picking items for an invoice now uses the shared card flow (CategoryScreen mode="sale").
   if (mode === "stock") return <StockCategoryPickerWorkspace />;
-  return <LegacyProductQuantityWorkspace mode={mode} />;
+  return <CategoryScreen mode="sale" />;
 }

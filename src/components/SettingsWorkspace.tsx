@@ -1,6 +1,7 @@
 "use client";
 
 import { useActiveRole } from "@/components/AppProviders";
+import { StaffAccountsWorkspace } from "@/components/StaffAccountsWorkspace";
 import { copy } from "@/lib/content";
 
 export function SettingsWorkspace() {
@@ -59,6 +60,8 @@ export function SettingsWorkspace() {
             {copy.settings.addVehicle}
           </button>
         </div>
+
+        {isOwner ? <StaffAccountsWorkspace /> : null}
       </section>
     </>
   );

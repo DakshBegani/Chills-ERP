@@ -1,8 +1,20 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { jsonError } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
 import { cached } from "@/lib/server-cache";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  try {
+    return await handleGet(request);
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+async function handleGet(request: NextRequest) {
+  await requireSession(request);
+
   const data = await cached("erp:products", 60000, async () => {
     const products = await prisma.product.findMany({
       include: { priceLists: true },

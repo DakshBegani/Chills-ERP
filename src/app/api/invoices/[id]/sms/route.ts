@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { jsonError } from "@/lib/api-response";
+import { requirePermission } from "@/lib/auth/guard";
 import { getInvoice } from "@/lib/erp-db";
 import { buildInvoiceSms, normalizeSmsPhone, sendSms } from "@/lib/sms";
 
@@ -6,7 +8,17 @@ type Params = {
   params: Promise<{ id: string }>;
 };
 
-export async function POST(_request: NextRequest, { params }: Params) {
+export async function POST(request: NextRequest, context: Params) {
+  try {
+    return await handlePost(request, context);
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+/** Guarded so the SMS gateway cannot be driven by an anonymous caller. */
+async function handlePost(request: NextRequest, { params }: Params) {
+  await requirePermission(request, "invoices:create");
   const { id } = await params;
   const invoice = await getInvoice(decodeURIComponent(id));
 
