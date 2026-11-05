@@ -304,6 +304,10 @@ model DailyVehicleReport {
   closingNote               String?   @db.Text
   closingVerifiedByUsername String?
   closingVerifiedAt         DateTime?
+  /// Set by the 04:30 sweep when a day was left open. The day is then closed
+  /// for all purposes, but with no closing odometer — Back Office can see who
+  /// forgot, and the distance for that day is unknown rather than wrong.
+  autoClosedAt       DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

@@ -8,7 +8,7 @@ import { BarChart3, Check, ChevronRight, Store, Sunrise, Trash2, XCircle } from 
 import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
 import { PartyScreen, type FlowMode } from "@/components/catalog/CatalogFlow";
-import { noOrderReasonLabels } from "@/lib/counter-visits";
+import { AUTO_CLOSE_LABEL, noOrderReasonLabels } from "@/lib/counter-visits";
 import { useCounterDay } from "@/lib/use-counter-day";
 
 function money(value: number) {
@@ -27,8 +27,8 @@ function time(value: string) {
 export function CounterRoundWorkspace() {
   const router = useRouter();
   const confirm = useConfirm();
-  const { role } = useActiveRole();
-  const day = useCounterDay();
+  const { role, session } = useActiveRole();
+  const day = useCounterDay(undefined, true, session?.username);
   const mode: FlowMode = role === "DELIVERY" ? "sale" : "order";
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -78,6 +78,12 @@ export function CounterRoundWorkspace() {
           You covered {day.summary.visited} {day.summary.visited === 1 ? "counter" : "counters"} today
           {day.summary.withOrder ? ` and got ${day.summary.withOrder} ${day.summary.withOrder === 1 ? "order" : "orders"}` : ""}.
         </p>
+        {day.report?.autoClosedAt ? (
+          <p className="day-gate-note">
+            This day was closed automatically at {AUTO_CLOSE_LABEL} because the closing
+            odometer reading was never sent. Tell Back Office if you need it reopened.
+          </p>
+        ) : null}
         <Link className="button primary" href={"/daily-report" as Route}>
           <BarChart3 size={17} aria-hidden="true" /> See my day report
         </Link>
@@ -87,20 +93,11 @@ export function CounterRoundWorkspace() {
 
   return (
     <div className="counter-round">
-      <section className="counter-round-summary" aria-label="Today so far">
-        <article><span>Counters</span><strong>{day.summary.visited}</strong></article>
-        <article><span>Orders</span><strong>{day.summary.withOrder}</strong></article>
-        <article><span>No order</span><strong>{day.summary.withoutOrder}</strong></article>
-        <article><span>Order value</span><strong>{money(day.summary.orderValue)}</strong></article>
-      </section>
-
       {message ? <div className="warning">{message}</div> : null}
 
+      {/* No heading here: the top bar of this screen already reads "Enter Counter",
+          and the count is on the log below. */}
       <section className="panel counter-round-picker">
-        <div className="section-toolbar">
-          <h2>Enter counter</h2>
-          {day.summary.visited ? <span className="muted-count">{day.summary.visited} done</span> : null}
-        </div>
         {/* The picker is shared with the order flow; it hands off to the outcome step. */}
         <PartyScreen mode={mode} nextHref="/counter/outcome" />
       </section>

@@ -63,11 +63,18 @@ export function isNoOrderReason(value: unknown): value is NoOrderReason {
  */
 export type DayState = "NOT_STARTED" | "OPEN" | "CLOSED";
 
-export function dayStateFrom(report: { openingOdometer?: number | null; closingOdometer?: number | null } | undefined): DayState {
+export function dayStateFrom(
+  report: { openingOdometer?: number | null; closingOdometer?: number | null; autoClosedAt?: string | null } | undefined
+): DayState {
   if (!report || !report.openingOdometer) return "NOT_STARTED";
-  if (report.closingOdometer != null) return "CLOSED";
+  // A day the employee never closed is shut by the 04:30 sweep; it is closed
+  // just the same, only without a closing reading.
+  if (report.closingOdometer != null || report.autoClosedAt) return "CLOSED";
   return "OPEN";
 }
+
+/** The cutoff a forgotten day is closed at, in the vehicle's local time. */
+export const AUTO_CLOSE_LABEL = "4:30 AM";
 
 export type CounterVisitSummary = {
   visited: number;

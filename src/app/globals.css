@@ -4881,19 +4881,41 @@ tr:last-child td {
   position: fixed;
   z-index: 120;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  /* The backdrop is the window. It never scrolls, so the scanner can only ever
+     be a card centred on the screen — not a page you have to scroll through. */
+  overflow: hidden;
   background: rgba(18, 18, 18, 0.72);
   backdrop-filter: blur(5px);
 }
 
+/*
+  A column that fits the screen: the toolbar and the footer button keep their
+  own height and the camera box takes what is left, so the card shrinks to fit
+  a short screen instead of growing past it.
+*/
 .scanner-sheet {
-  width: min(100%, 440px);
+  width: min(100%, 400px);
+  /* vh first: a WebView that does not know dvh drops the whole declaration, and
+     this cap has to survive on the phones this runs on. */
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 16px;
   background: #fff;
   box-shadow: var(--shadow-xl);
+  animation: sheet-in var(--motion-slow) var(--ease-spring) backwards;
+}
+
+.scanner-sheet > * {
+  flex: 0 0 auto;
 }
 
 .scanner-sheet-toolbar {
@@ -4901,7 +4923,6 @@ tr:last-child td {
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
-  margin-bottom: 10px;
 }
 
 .scanner-sheet-toolbar > div {
@@ -4915,19 +4936,68 @@ tr:last-child td {
   font-size: 11px;
 }
 
+/*
+  The scan window. Everything below forces html5-qrcode's injected markup
+  (video, canvas, its own dashboard and header strings) into this box instead of
+  letting it size itself from the camera stream.
+*/
 .counter-qr-reader {
-  min-height: 280px;
+  position: relative;
+  width: 100%;
+  /* A plain pixel height, not `aspect-ratio` and not a viewport unit. Both of
+     those are silently dropped by the older Android WebViews these phones ship,
+     and with no height of its own the box grew to the full height of a portrait
+     camera stream — the long window.
+     It is also the one part of the card allowed to shrink, so a short screen
+     loses camera height rather than pushing the close button out of view. */
+  flex: 1 1 auto !important;
+  height: 300px;
+  min-height: 170px;
+  max-height: 340px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #111;
 }
 
-.counter-qr-reader video {
+/* Taken out of the flow as well as sized: the stream can then never add its own
+   height to the box, whatever the browser makes of the rules above. */
+.counter-qr-reader video,
+.counter-qr-reader canvas {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: 100% !important;
   object-fit: cover;
 }
 
+/* The library's own wrappers and scan-region box. */
+.counter-qr-reader > div,
+.counter-qr-reader [id$="__scan_region"] {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Its built-in chrome duplicates ours — the sheet already has a title,
+   a close button and a "type shop name instead" fallback. */
+.counter-qr-reader [id$="__dashboard"],
+.counter-qr-reader [id$="__header_message"],
+.counter-qr-reader [id$="__status_span"],
+.counter-qr-reader img[alt="Info icon"],
+.counter-qr-reader img[alt="Camera based scan"] {
+  display: none !important;
+}
+
+/* The card is a flex column with its own gap; no stacked margins on top. */
 .scanner-message {
-  margin: 10px 0 0;
+  margin: 0;
 }
 
 .scanner-search-fallback {
@@ -6997,7 +7067,7 @@ tr:last-child td {
   border-radius: 18px;
   background: var(--panel);
   box-shadow: var(--shadow-xl);
-  animation: password-gate-in 320ms var(--ease) both;
+  animation: password-gate-in 320ms var(--ease) backwards;
 }
 
 .password-gate-panel h2 {
@@ -7047,7 +7117,7 @@ tr:last-child td {
   box-shadow: var(--shadow-accent);
   color: inherit;
   text-decoration: none;
-  animation: day-hero-in 420ms var(--ease) both;
+  animation: day-hero-in 420ms var(--ease) backwards;
   transition: transform 180ms var(--ease), box-shadow 180ms var(--ease);
 }
 
@@ -7151,37 +7221,6 @@ tr:last-child td {
 .counter-round {
   display: grid;
   gap: 16px;
-}
-
-.counter-round-summary {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-
-.counter-round-summary article {
-  padding: 12px 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-  text-align: center;
-}
-
-.counter-round-summary span {
-  display: block;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  color: var(--muted);
-  margin-bottom: 4px;
-}
-
-.counter-round-summary strong {
-  font-size: 19px;
-  line-height: 1.1;
-}
-
-@media (max-width: 420px) {
-  .counter-round-summary { grid-template-columns: repeat(2, 1fr); }
 }
 
 .counter-close-day {
@@ -7299,36 +7338,8 @@ tr:last-child td {
   margin-top: 2px;
 }
 
-/* ── No-order reason picker ── */
-.counter-reason-list {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-@media (max-width: 400px) {
-  .counter-reason-list { grid-template-columns: 1fr; }
-}
-
-.counter-reason {
-  padding: 13px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-  font-size: 13.5px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background 140ms var(--ease), border-color 140ms var(--ease), transform 140ms var(--ease);
-}
-
-.counter-reason:active { transform: scale(0.97); }
-
-.counter-reason.is-selected {
-  border-color: var(--accent);
-  background: var(--ice);
-  color: var(--accent);
-  font-weight: 600;
+.counter-reason-select {
+  width: 100%;
 }
 
 /* ── Counter visit log (round + daily report) ── */
@@ -7345,7 +7356,7 @@ tr:last-child td {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--card);
-  animation: counter-row-in 260ms var(--ease) both;
+  animation: counter-row-in 260ms var(--ease) backwards;
 }
 
 .counter-visit-mark {
@@ -7437,7 +7448,7 @@ tr:last-child td {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent-secondary), var(--accent));
-  animation: reason-bar-grow 520ms var(--ease) both;
+  animation: reason-bar-grow 520ms var(--ease) backwards;
 }
 
 .counter-reason-bar strong {
@@ -7643,7 +7654,7 @@ tr:last-child td {
   /* Square at the baseline, 4px rounded at the data end. */
   border-radius: 0 4px 4px 0;
   transform-origin: left;
-  animation: viz-bar-grow 560ms var(--ease) both;
+  animation: viz-bar-grow 560ms var(--ease) backwards;
 }
 
 /* Value rides the tip, in ink — text never wears the data colour. */
@@ -7687,7 +7698,7 @@ tr:last-child td {
   border-radius: 999px;
   background: var(--viz-series-1);
   transform-origin: left;
-  animation: viz-bar-grow 620ms var(--ease) both;
+  animation: viz-bar-grow 620ms var(--ease) backwards;
 }
 
 .viz-meter-caption {
@@ -7817,8 +7828,15 @@ tr:last-child td {
 }
 
 /* ── Route transition ── */
+/*
+  `backwards`, never `both`. A transform animation that keeps filling leaves the
+  element acting as a containing block for `position: fixed` descendants, which
+  silently re-anchors every modal to the page instead of the viewport. With
+  `backwards` the transform stops applying the moment the animation ends.
+  Overlays are portalled to <body> as well — belt and braces.
+*/
 .route-view {
-  animation: route-in var(--motion-slow) var(--ease) both;
+  animation: route-in var(--motion-slow) var(--ease) backwards;
 }
 
 @keyframes route-in {
@@ -7834,7 +7852,6 @@ tr:last-child td {
 .icon-button,
 .text-button,
 .analytics-filter,
-.counter-reason,
 .sidebar-logout,
 .mobile-menu-button {
   transition:
@@ -7848,8 +7865,7 @@ tr:last-child td {
 
 .button:active:not(:disabled),
 .icon-button:active,
-.analytics-filter:active,
-.counter-reason:active {
+.analytics-filter:active {
   transform: scale(0.96);
 }
 
@@ -7911,9 +7927,8 @@ textarea {
 .staff-account-list > *,
 .vehicle-editor-list > *,
 .viz-tile-row > *,
-.dashboard-actions > *,
-.counter-reason-list > * {
-  animation: list-item-in var(--motion-base) var(--ease) both;
+.dashboard-actions > * {
+  animation: list-item-in var(--motion-base) var(--ease) backwards;
 }
 
 .order-card-list > *:nth-child(1),
@@ -7921,40 +7936,35 @@ textarea {
 .counter-visit-list > *:nth-child(1),
 .staff-account-list > *:nth-child(1),
 .viz-tile-row > *:nth-child(1),
-.dashboard-actions > *:nth-child(1),
-.counter-reason-list > *:nth-child(1) { animation-delay: 0ms; }
+.dashboard-actions > *:nth-child(1) { animation-delay: 0ms; }
 
 .order-card-list > *:nth-child(2),
 .party-result-list > *:nth-child(2),
 .counter-visit-list > *:nth-child(2),
 .staff-account-list > *:nth-child(2),
 .viz-tile-row > *:nth-child(2),
-.dashboard-actions > *:nth-child(2),
-.counter-reason-list > *:nth-child(2) { animation-delay: 30ms; }
+.dashboard-actions > *:nth-child(2) { animation-delay: 30ms; }
 
 .order-card-list > *:nth-child(3),
 .party-result-list > *:nth-child(3),
 .counter-visit-list > *:nth-child(3),
 .staff-account-list > *:nth-child(3),
 .viz-tile-row > *:nth-child(3),
-.dashboard-actions > *:nth-child(3),
-.counter-reason-list > *:nth-child(3) { animation-delay: 60ms; }
+.dashboard-actions > *:nth-child(3) { animation-delay: 60ms; }
 
 .order-card-list > *:nth-child(4),
 .party-result-list > *:nth-child(4),
 .counter-visit-list > *:nth-child(4),
 .staff-account-list > *:nth-child(4),
 .viz-tile-row > *:nth-child(4),
-.dashboard-actions > *:nth-child(4),
-.counter-reason-list > *:nth-child(4) { animation-delay: 90ms; }
+.dashboard-actions > *:nth-child(4) { animation-delay: 90ms; }
 
 .order-card-list > *:nth-child(n + 5),
 .party-result-list > *:nth-child(n + 5),
 .counter-visit-list > *:nth-child(n + 5),
 .staff-account-list > *:nth-child(n + 5),
 .viz-tile-row > *:nth-child(n + 5),
-.dashboard-actions > *:nth-child(n + 5),
-.counter-reason-list > *:nth-child(n + 5) { animation-delay: 120ms; }
+.dashboard-actions > *:nth-child(n + 5) { animation-delay: 120ms; }
 
 @keyframes list-item-in {
   from { opacity: 0; transform: translate3d(0, 7px, 0); }
@@ -7970,7 +7980,7 @@ textarea {
 
 .order-cart-sheet,
 .mobile-menu-panel {
-  animation: sheet-in var(--motion-slow) var(--ease-spring) both;
+  animation: sheet-in var(--motion-slow) var(--ease-spring) backwards;
 }
 
 @keyframes backdrop-in {
@@ -8005,7 +8015,6 @@ textarea {
   .staff-account-list > *,
   .viz-tile-row > *,
   .dashboard-actions > *,
-  .counter-reason-list > *,
   .order-cart-sheet,
   .mobile-menu-panel {
     animation: none;
@@ -8018,8 +8027,14 @@ textarea {
   .dashboard-action-tile:active,
   .dashboard-work-strip a:active,
   .mobile-menu-row:active,
-  .analytics-filter:active,
-  .counter-reason:active {
+  .analytics-filter:active {
     transform: none;
   }
+}
+
+.day-gate-note {
+  max-width: 36ch;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
 }

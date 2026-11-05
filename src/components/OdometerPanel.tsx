@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Camera, Check, CheckCircle2, Clock3, RotateCcw, X } from "lucide-react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
+import { Overlay } from "@/components/Overlay";
 import { DailyVehicleReport, localDateKey, OdometerStage, StageStatus, stageStatusLabels } from "@/lib/daily-reports";
 
 type Vehicle = { id: string; number: string };
@@ -97,10 +98,20 @@ export function OdometerFieldPanel({
 }) {
   const photos = useReportPhotos(report);
   const [preview, setPreview] = useState<string | null>(null);
+  // "Close the day" is meaningless until there is a day to close, so the card is
+  // not rendered at all before the opening reading — previously it showed up
+  // disabled, which read as if the day were already running.
+  //
+  // It is also hidden once the 04:30 sweep has closed a forgotten day: that day
+  // is over, and a closing reading taken a day late would be fiction.
+  const hasStarted = Boolean(report?.openingOdometer) && !report?.autoClosedAt;
+
   return (
     <>
       <StageCard stage="OPENING" vehicle={vehicle} report={report} photo={photos.opening} onSaved={onSaved} onOpenPhoto={setPreview} />
-      <StageCard stage="CLOSING" vehicle={vehicle} report={report} photo={photos.closing} onSaved={onSaved} onOpenPhoto={setPreview} />
+      {hasStarted ? (
+        <StageCard stage="CLOSING" vehicle={vehicle} report={report} photo={photos.closing} onSaved={onSaved} onOpenPhoto={setPreview} />
+      ) : null}
       {preview ? <PhotoViewer src={preview} onClose={() => setPreview(null)} /> : null}
     </>
   );
@@ -364,10 +375,12 @@ function ReviewStage({
 
 function PhotoViewer({ src, onClose }: { src: string; onClose: () => void }) {
   return (
+    <Overlay>
     <div className="image-preview-backdrop" role="dialog" aria-modal="true" aria-label="Odometer photo" onClick={onClose}>
       <button type="button" className="image-preview-close" onClick={onClose} aria-label="Close photo"><X size={22} /></button>
       <img src={src} alt="Odometer photo" />
     </div>
+    </Overlay>
   );
 }
 

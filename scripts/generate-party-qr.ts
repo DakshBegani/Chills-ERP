@@ -1,0 +1,172 @@
+/**
+ * Generates one printable QR sticker per party.
+ *
+ * The QR encodes the bare party number (e.g. "CL-00042") and nothing else.
+ * That is deliberate:
+ *   · it stays valid if the domain ever changes — no URL baked into a sticker
+ *     that is physically glued inside a shop;
+ *   · it keeps the code low-density, so it scans fast from a crumpled sticker
+ *     in bad light, which is the actual field condition.
+ * The scanner also accepts URLs and a `chills:party:` prefix (see
+ * partyNumberFromQr in CatalogFlow), so older stickers keep working.
+ *
+ *   npm run qr:generate            # every active party
+ *   npm run qr:generate -- --limit 20   # a small batch for testing
+ *
+ * Output lands in qr-codes/ :
+ *   png/<PARTY>.png     one sticker image per party
+ *   parties-qr.csv      index, opens in Excel
+ *   print-sheet.html    A4 sheet of labels — open and print
+ */
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { PrismaClient } from "@prisma/client";
+import QRCode from "qrcode";
+
+const prisma = new PrismaClient();
+
+const OUT_DIR = path.resolve(process.cwd(), "qr-codes");
+const PNG_DIR = path.join(OUT_DIR, "png");
+
+type Row = {
+  partyNumber: string;
+  name: string;
+  routeCode: string;
+  phone: string;
+  area: string;
+  file: string;
+};
+
+function csvCell(value: string) {
+  const text = String(value ?? "");
+  // Excel needs quoting for commas, quotes and newlines.
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function escapeHtml(value: string) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/** Safe for a filename on every OS. */
+function safeName(value: string) {
+  return value.replace(/[^A-Za-z0-9._-]+/g, "_");
+}
+
+async function main() {
+  const limitArg = process.argv.indexOf("--limit");
+  const limit = limitArg > -1 ? Number(process.argv[limitArg + 1]) : undefined;
+  const includeInactive = process.argv.includes("--all");
+
+  const parties = await prisma.party.findMany({
+    where: includeInactive ? {} : { isActive: true },
+    include: { route: { select: { code: true } } },
+    orderBy: { partyNumber: "asc" },
+    ...(Number.isFinite(limit) && limit ? { take: limit } : {})
+  });
+
+  if (!parties.length) {
+    console.log("No parties found. Run `npm run import:masters` first.");
+    return;
+  }
+
+  await mkdir(PNG_DIR, { recursive: true });
+
+  const rows: Row[] = [];
+
+  for (const party of parties) {
+    const file = `${safeName(party.partyNumber)}.png`;
+
+    await QRCode.toFile(path.join(PNG_DIR, file), party.partyNumber, {
+      type: "png",
+      // Level M survives a scuffed sticker without bloating the code.
+      errorCorrectionLevel: "M",
+      width: 600,
+      margin: 2,
+      color: { dark: "#1A1A1A", light: "#FFFFFF" }
+    });
+
+    rows.push({
+      partyNumber: party.partyNumber,
+      name: party.name,
+      routeCode: party.route?.code ?? party.beatCode ?? "",
+      phone: party.phone ?? "",
+      area: party.billingAddress ?? "",
+      file: `png/${file}`
+    });
+  }
+
+  // ── Index (opens directly in Excel) ──
+  const header = ["Party number", "Party name", "Route", "Phone", "Area", "QR image", "QR encodes"];
+  const csv = [
+    header.join(","),
+    ...rows.map((row) =>
+      [row.partyNumber, row.name, row.routeCode, row.phone, row.area, row.file, row.partyNumber]
+        .map(csvCell)
+        .join(",")
+    )
+  ].join("\n");
+  // BOM so Excel reads the UTF-8 party names correctly.
+  await writeFile(path.join(OUT_DIR, "parties-qr.csv"), `﻿${csv}`, "utf8");
+
+  // ── Printable label sheet ──
+  const labels = rows
+    .map(
+      (row) => `
+      <figure class="label">
+        <img src="${row.file}" alt="QR for ${escapeHtml(row.partyNumber)}" />
+        <figcaption>
+          <strong>${escapeHtml(row.name)}</strong>
+          <span>${escapeHtml(row.partyNumber)}${row.routeCode ? ` · ${escapeHtml(row.routeCode)}` : ""}</span>
+        </figcaption>
+      </figure>`
+    )
+    .join("");
+
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<title>Chills ERP · Counter QR stickers</title>
+<style>
+  @page { size: A4; margin: 10mm; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1A1A1A; }
+  .sheet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; }
+  .label {
+    margin: 0; padding: 4mm; border: 1px solid #E8E4DF; border-radius: 3mm;
+    display: grid; justify-items: center; gap: 2mm; break-inside: avoid;
+  }
+  .label img { width: 100%; max-width: 38mm; height: auto; display: block; }
+  figcaption { text-align: center; display: grid; gap: 1mm; }
+  figcaption strong { font-size: 10pt; line-height: 1.2; }
+  figcaption span { font-size: 8pt; color: #6B6B6B; }
+  .intro { padding: 0 0 5mm; }
+  .intro h1 { font-size: 14pt; margin: 0 0 2mm; }
+  .intro p { font-size: 9pt; color: #6B6B6B; margin: 0; }
+  @media print { .intro { display: none; } }
+</style></head>
+<body>
+  <div class="intro">
+    <h1>Counter QR stickers — ${rows.length} ${rows.length === 1 ? "counter" : "counters"}</h1>
+    <p>Print, cut, and stick one inside each shop. Scan from Enter Counter in the app.</p>
+  </div>
+  <div class="sheet">${labels}</div>
+</body></html>`;
+
+  await writeFile(path.join(OUT_DIR, "print-sheet.html"), html, "utf8");
+
+  console.log(`Generated ${rows.length} QR code${rows.length === 1 ? "" : "s"} in qr-codes/`);
+  console.log("  png/              one image per counter");
+  console.log("  parties-qr.csv    index (opens in Excel)");
+  console.log("  print-sheet.html  printable label sheet");
+  console.log(`\nEach QR encodes the bare party number, e.g. ${rows[0].partyNumber}`);
+}
+
+main()
+  .then(() => prisma.$disconnect())
+  .catch(async (error) => {
+    console.error(error);
+    await prisma.$disconnect();
+    process.exit(1);
+  });

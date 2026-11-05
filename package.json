@@ -29,7 +29,11 @@
     "mobile:ios": "npx cap open ios",
     "auth:purge-sessions": "tsx scripts/purge-sessions.ts",
     "docker:build": "docker build -t chills-erp .",
-    "migrate:deploy": "prisma migrate deploy"
+    "migrate:deploy": "prisma migrate deploy",
+    "day:auto-close": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" tsx scripts/auto-close-days.ts",
+    "day:auto-close:prod": "tsx scripts/auto-close-days.ts",
+    "qr:generate": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" tsx scripts/generate-party-qr.ts",
+    "qr:generate:prod": "tsx scripts/generate-party-qr.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -54,10 +58,15 @@
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.15.32",
+    "@types/pngjs": "^6.0.5",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "eslint": "^9.29.0",
     "eslint-config-next": "^15.3.4",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
+    "qrcode": "^1.5.4",
     "tsx": "^4.20.3",
     "typescript": "^5.8.3"
   }

@@ -48,11 +48,14 @@ const isFieldStaff = (user: StaffSessionUser) => user.role === "MARKETING" || us
 async function assertDayIsOpen(username: string, date: Date) {
   const report = await prisma.dailyVehicleReport.findUnique({
     where: { reportDate_username: { reportDate: date, username } },
-    select: { openingOdometer: true, closingOdometer: true }
+    select: { openingOdometer: true, closingOdometer: true, autoClosedAt: true }
   });
 
   if (!report?.openingOdometer) {
     throw new AuthError(409, "Start your day with the opening odometer reading first.");
+  }
+  if (report.autoClosedAt) {
+    throw new AuthError(409, "That day was closed automatically at 4:30 AM because it was left open. Ask Back Office to reopen it.");
   }
   if (report.closingOdometer != null) {
     throw new AuthError(409, "Your day is already closed. Ask Back Office to reopen it if you need to add a counter.");

@@ -25,6 +25,8 @@ export type DailyVehicleReport = {
   closingNote: string | null;
   closingVerifiedByUsername: string | null;
   closingVerifiedAt: string | null;
+  /** Set when the 04:30 sweep closed a day the employee left open. */
+  autoClosedAt: string | null;
   verificationNote: string | null;
   verifiedByUsername: string | null;
   verifiedAt: string | null;

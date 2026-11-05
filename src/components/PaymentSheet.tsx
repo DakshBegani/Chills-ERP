@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Overlay } from "@/components/Overlay";
 import { upiAccounts } from "@/lib/content";
 import { createId } from "@/lib/id";
 import { PaymentMode } from "@/lib/local-erp";
@@ -58,6 +59,7 @@ export function PaymentSheet({
   }
 
   return (
+    <Overlay>
     <div className="order-cart-backdrop payment-sheet-backdrop" role="presentation" onClick={onClose}>
       <section className="order-cart-sheet payment-sheet" role="dialog" aria-modal="true" aria-labelledby="payment-title" onClick={(event) => event.stopPropagation()}>
         <header>
@@ -132,5 +134,6 @@ export function PaymentSheet({
         </footer>
       </section>
     </div>
+    </Overlay>
   );
 }

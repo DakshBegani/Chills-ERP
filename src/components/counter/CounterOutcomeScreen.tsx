@@ -120,22 +120,23 @@ export function CounterOutcomeScreen() {
         <>
           <p className="counter-outcome-question">Why was there no order?</p>
 
-          <div className="counter-reason-list">
-            {noOrderReasons.map((option) => (
-              <button
-                type="button"
-                key={option.value}
-                className={`counter-reason ${reason === option.value ? "is-selected" : ""}`}
-                onClick={() => {
-                  setReason(option.value);
-                  setMessage("");
-                }}
-                disabled={busy}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <label className="field">
+            <span>Reason</span>
+            <select
+              className="counter-reason-select"
+              value={reason}
+              disabled={busy}
+              onChange={(event) => {
+                setReason(event.target.value as NoOrderReason | "");
+                setMessage("");
+              }}
+            >
+              <option value="">Choose a reason…</option>
+              {noOrderReasons.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
 
           <label className="field">
             <span>{reason === "OTHER" ? "Write the reason" : "Anything to add? (optional)"}</span>

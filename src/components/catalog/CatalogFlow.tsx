@@ -7,6 +7,7 @@ import { Camera, Search, ShoppingBag, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
+import { Overlay } from "@/components/Overlay";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { PaymentChoice, PaymentSheet } from "@/components/PaymentSheet";
 import { createId } from "@/lib/id";
@@ -287,8 +288,10 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
       </div>
 
       {isScannerOpen ? (
-        <div className="scanner-backdrop" role="dialog" aria-modal="true" aria-label="Scan shop QR">
-          <div className="scanner-sheet">
+        <Overlay>
+        <div className="scanner-backdrop" role="dialog" aria-modal="true" aria-label="Scan shop QR" onClick={() => setIsScannerOpen(false)}>
+          {/* Tapping the card itself must not dismiss it — only the area around it. */}
+          <div className="scanner-sheet" onClick={(event) => event.stopPropagation()}>
             <div className="scanner-sheet-toolbar">
               <div><strong>Scan shop QR</strong><small>Hold the phone steady over the sticker</small></div>
               <button type="button" className="icon-button" onClick={() => setIsScannerOpen(false)} aria-label="Close scanner"><X size={20} /></button>
@@ -298,6 +301,7 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
             <button type="button" className="button secondary full-width" onClick={() => setIsScannerOpen(false)}>Type shop name instead</button>
           </div>
         </div>
+        </Overlay>
       ) : null}
     </div>
   );
@@ -463,6 +467,7 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
 
   return (
     <>
+      <Overlay>
       <div className="order-cart-backdrop" role="presentation" onClick={onClose}>
         <section className="order-cart-sheet" role="dialog" aria-modal="true" aria-labelledby="cart-title" onClick={(event) => event.stopPropagation()}>
           <header>
@@ -516,6 +521,7 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
           </footer>
         </section>
       </div>
+      </Overlay>
       {isPaymentOpen ? (
         <PaymentSheet total={total} partyName={party?.name ?? ""} busy={busy} confirmLabel="Generate invoice" onClose={() => !busy && setIsPaymentOpen(false)} onConfirm={generateInvoice} />
       ) : null}

@@ -40,6 +40,7 @@ function serialize(report: DbReport, includeImages = false) {
     closingNote: report.closingNote,
     closingVerifiedByUsername: report.closingVerifiedByUsername,
     closingVerifiedAt: report.closingVerifiedAt?.toISOString() ?? null,
+    autoClosedAt: report.autoClosedAt?.toISOString() ?? null,
     verificationNote: report.verificationNote,
     verifiedByUsername: report.verifiedByUsername,
     verifiedAt: report.verifiedAt?.toISOString() ?? null,

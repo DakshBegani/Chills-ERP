@@ -34,3 +34,5 @@ coverage
 *.tgz
 .DS_Store
 prisma/dev.db
+qr-codes/
+node_modules.dataless-backup/

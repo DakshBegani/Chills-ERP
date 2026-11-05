@@ -10,8 +10,15 @@ import { localDateKey, type DailyVehicleReport } from "@/lib/daily-reports";
  *
  * Both halves come from the server on every mount rather than from local state,
  * because a phone that was offline mid-round must not show a stale day.
+ *
+ * `username` is who the day belongs to. Both endpoints narrow to the caller for
+ * MARKETING and DELIVERY logins, but they narrow on the *real* session role, so
+ * an admin previewing a field role gets the whole day back — every employee's
+ * report and every employee's counters. Picking the first row then showed a day
+ * the viewer never started, which is why the app offered to close it. Matching
+ * on the username keeps the hook honest whoever is looking.
  */
-export function useCounterDay(date = localDateKey(), enabled = true) {
+export function useCounterDay(date = localDateKey(), enabled = true, username?: string) {
   const [report, setReport] = useState<DailyVehicleReport | undefined>();
   const [visits, setVisits] = useState<CounterVisit[]>([]);
   const [isLoading, setIsLoading] = useState(enabled);
@@ -34,16 +41,15 @@ export function useCounterDay(date = localDateKey(), enabled = true) {
       const reports = ((await reportResponse.json()) as { data: DailyVehicleReport[] }).data;
       const loadedVisits = ((await visitResponse.json()) as { data: CounterVisit[] }).data;
 
-      // Field staff only ever get their own report back, so the first is theirs.
-      setReport(reports[0]);
-      setVisits(loadedVisits);
+      setReport(username ? reports.find((row) => row.username === username) : reports[0]);
+      setVisits(username ? loadedVisits.filter((visit) => visit.username === username) : loadedVisits);
       setError("");
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load your day.");
     } finally {
       setIsLoading(false);
     }
-  }, [date, enabled]);
+  }, [date, enabled, username]);
 
   useEffect(() => {
     void load();

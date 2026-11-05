@@ -27,7 +27,7 @@ export function DashboardWorkspace() {
   const isReviewer = role === "BACK_OFFICE" || role === "ADMIN";
   const isFieldProfile = role === "MARKETING" || role === "DELIVERY";
   // Field staff work a day that has to be started and closed; everyone else does not.
-  const day = useCounterDay(localDateKey(), isFieldProfile);
+  const day = useCounterDay(localDateKey(), isFieldProfile, session?.username);
 
   // Back Office sees how many odometer readings are waiting for them.
   useEffect(() => {
@@ -49,11 +49,10 @@ export function DashboardWorkspace() {
 
   if (role === "MARKETING") {
     // Counter actions only appear once the day is open; before that there is one job.
+    // Entering a counter is not repeated here — the hero below this already is
+    // that button, and the two sat one above the other.
     actions = day.dayState === "OPEN"
-      ? [
-        { href: "/counter", label: "Enter Counter", icon: Store },
-        { href: "/daily-report", label: "Close the day", icon: Sunset }
-      ]
+      ? [{ href: "/daily-report", label: "Close the day", icon: Sunset }]
       : [{ href: "/daily-report", label: "My Daily Report", icon: BarChart3 }];
     stats = [
       { href: "/counter", label: "Counters visited", value: day.isLoading ? "—" : day.summary.visited },
@@ -67,7 +66,6 @@ export function DashboardWorkspace() {
     const boxes = stock.filter((item) => item.vehicleId === activeDeliveryVehicleId).reduce((total, item) => total + item.boxes, 0);
     actions = day.dayState === "OPEN"
       ? [
-        { href: "/counter", label: "Enter Counter", icon: Store },
         { href: "/orders", label: "Deliver Orders", icon: Truck },
         { href: "/delivery/stock/edit", label: "Load Stock", icon: PackagePlus },
         { href: "/daily-report", label: "Close the day", icon: Sunset }

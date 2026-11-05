@@ -5,6 +5,7 @@ import { Printer } from "lucide-react";
 import { useActiveRole } from "@/components/AppProviders";
 import { OdometerFieldPanel, OdometerReviewPanel } from "@/components/OdometerPanel";
 import { CounterVisitsPanel } from "@/components/counter/CounterVisitsPanel";
+import { AUTO_CLOSE_LABEL } from "@/lib/counter-visits";
 import { DailyVehicleReport, localDateKey } from "@/lib/daily-reports";
 
 type DsrProductRow = { sku: string; productName: string; loaded: number; removed: number; sold: number; soldAmount: number; inVehicle: number };
@@ -80,7 +81,18 @@ export function DailyOperationsReportWorkspace() {
     void loadDsr();
   }, [loadDsr]);
 
-  const selectedReport = reports.find((report) => report.vehicleId === selectedVehicle?.id);
+  /*
+    A field profile's own report is matched on their username, not on the
+    vehicle. The vehicle list lives in browser storage and the active vehicle is
+    a local preference, so it can point at a vehicle that is not the one the
+    server filed the reading under — and an admin previewing a field role has no
+    vehicle of their own at all. Matching on the vehicle then handed this screen
+    somebody else's report (or none), which is how "Close the day" appeared for
+    a day the viewer never started.
+  */
+  const selectedReport = isFieldProfile
+    ? reports.find((report) => report.username === session?.username)
+    : reports.find((report) => report.vehicleId === selectedVehicle?.id);
 
   const reportedKm = selectedReport?.closingOdometer != null ? Math.round((selectedReport.closingOdometer - selectedReport.openingOdometer) * 10) / 10 : null;
   const pendingByVehicle = useMemo(
@@ -132,6 +144,15 @@ export function DailyOperationsReportWorkspace() {
 
       {message ? <div className="detail-toast" role="alert">{message}</div> : null}
 
+      {selectedReport?.autoClosedAt ? (
+        <div className="report-correction-alert" role="status">
+          <span>
+            <strong>Day closed automatically.</strong> No closing odometer reading was sent, so this
+            day was shut at {AUTO_CLOSE_LABEL} and the distance for it is unknown.
+          </span>
+        </div>
+      ) : null}
+
       {isFieldProfile ? <OdometerFieldPanel vehicle={selectedVehicle} report={selectedReport} onSaved={onReportSaved} /> : null}
 
       <section className="dsr-stats">
@@ -150,7 +171,7 @@ export function DailyOperationsReportWorkspace() {
         The counter round is the day's real story — including the counters that
         declined, which the order-derived numbers above cannot show.
       */}
-      <CounterVisitsPanel date={reportDate} username={isFieldProfile ? undefined : selectedReport?.username} />
+      <CounterVisitsPanel date={reportDate} username={isFieldProfile ? session?.username : selectedReport?.username} />
 
       {!isFieldProfile ? (
         <OdometerReviewPanel report={selectedReport} personName={selectedVehicle.driverName || selectedVehicle.number} onSaved={onReportSaved} />
