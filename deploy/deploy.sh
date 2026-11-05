@@ -27,10 +27,11 @@ echo "==> Ensuring database is up"
 "${COMPOSE[@]}" up -d postgres
 "${COMPOSE[@]}" exec -T postgres sh -c 'until pg_isready -U postgres -d chills_erp; do sleep 1; done'
 
-# Run against the freshly built image, so the schema always matches the code
-# that is about to serve it. Migrations ship inside the image (see Dockerfile).
+# Run from the admin image, which has the Prisma CLI. The runtime image carries
+# only the standalone server and would fail with "prisma: not found".
 echo "==> Applying migrations"
-"${COMPOSE[@]}" run --rm --no-deps app npx prisma migrate deploy
+"${COMPOSE[@]}" --profile admin build admin
+"${COMPOSE[@]}" --profile admin run --rm admin npx prisma migrate deploy
 
 echo "==> Starting app and Caddy"
 "${COMPOSE[@]}" up -d

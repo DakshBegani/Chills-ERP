@@ -52,6 +52,32 @@ services:
       postgres:
         condition: service_healthy
 
+  # One-off admin tasks: migrations, seeding, master-data imports, housekeeping.
+  #
+  # Built from the `builder` stage rather than the runtime one. The runtime image
+  # carries only the standalone server, so it has no Prisma CLI, no tsx, and no
+  # TypeScript sources — scripts/ imports from src/lib, so all three are needed.
+  # The builder stage already has them, and it is a cached layer of the same
+  # build, so this costs disk but no extra build time.
+  #
+  # `profiles` keeps it out of `up -d`; it only runs when named explicitly:
+  #   docker compose -f docker-compose.prod.yml run --rm admin npm run auth:seed:prod
+  admin:
+    profiles: ["admin"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: builder
+    image: chills-erp-admin:latest
+    env_file: .env
+    environment:
+      # Overrides the placeholder baked into the builder stage.
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/chills_erp?schema=public
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:16-alpine
     container_name: chills-erp-postgres-prod

@@ -146,12 +146,17 @@ first start; `docker compose -f docker-compose.prod.yml logs caddy` shows it.
 Then set up the schema and accounts — **once**:
 
 ```bash
-C="docker compose -f docker-compose.prod.yml"
+C="docker compose -f docker-compose.prod.yml --profile admin"
 
-$C run --rm --no-deps app npx prisma migrate deploy
-$C run --rm --no-deps app npm run auth:seed:prod
-$C run --rm --no-deps app npm run import:masters   # fresh database only
+$C run --rm admin npx prisma migrate deploy
+$C run --rm admin npm run auth:seed:prod
+$C run --rm admin npm run import:masters   # fresh database only
 ```
+
+> These run on the `admin` service, not `app`. The runtime image contains only
+> the standalone server — no Prisma CLI, no `tsx`, no TypeScript sources — so
+> running them against `app` fails with `prisma: not found`. The `admin` service
+> is built from the Dockerfile's `builder` stage, which has all three.
 
 > `auth:seed:prod` prints each account's password **once**. Write them down — only
 > the bcrypt hash is stored, so nothing can read them back. Everyone is forced to
@@ -279,7 +284,7 @@ free -h                  # memory and swap
 Optional housekeeping, nightly, same idea as the backup cron:
 
 ```bash
-$C run --rm --no-deps app npm run auth:purge-sessions
+docker compose -f docker-compose.prod.yml --profile admin run --rm admin npm run auth:purge-sessions
 ```
 
 Nothing breaks if it never runs; expired session rows just accumulate.
