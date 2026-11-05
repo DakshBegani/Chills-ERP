@@ -26,6 +26,19 @@ For production builds, set `CAPACITOR_SERVER_URL` to the deployed Chills ERP URL
 
 Native changes, such as adding Capacitor plugins or changing app permissions, still require a new native build.
 
+## Release builds
+
+Generating the signing key, building a signed APK, and distributing it to staff
+are covered in [lightsail-deployment.md](lightsail-deployment.md#8-building-the-apk).
+
+Two things that bite:
+
+- Always pass `CAPACITOR_SERVER_URL` when syncing a release build, then check
+  `android/app/src/main/assets/capacitor.config.json`. A leftover `192.168.*`
+  address from local testing produces an APK that works on no one's phone.
+- Bump `versionCode` in `android/app/build.gradle` whenever you rebuild the
+  shell, so the new APK installs over the old one.
+
 ## Invoice SMS
 
 The invoice screen includes a `Send SMS` action. Configure one provider before using it:

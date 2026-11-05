@@ -1,0 +1,34 @@
+# Caddy obtains and renews a free Let's Encrypt certificate for {$DOMAIN}
+# automatically, on first start and then forever. Nothing to run by hand.
+#
+# This is what makes login work at all: the session cookie is issued `Secure`
+# when NODE_ENV=production, so the app must be reached over HTTPS.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode gzip
+
+	reverse_proxy app:3000 {
+		# Next.js builds redirect URLs from these. Without them it would see the
+		# internal http:// origin and bounce users out of HTTPS.
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+	}
+
+	# Odometer photos arrive as base64 inside the JSON body, which next.config.ts
+	# allows up to 4 MB. Caddy has no default body cap, but be explicit so a
+	# future tweak here doesn't silently break uploads.
+	request_body {
+		max_size 10MB
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 10MB
+			roll_keep 5
+		}
+	}
+}

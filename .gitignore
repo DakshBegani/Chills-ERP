@@ -19,6 +19,15 @@ android/local.properties
 ios/App/Pods
 ios/App/build
 
+# APK signing. Losing these means staff must uninstall to take an update, so
+# back them up outside the repo — but never in it.
+android/keystore.properties
+*.jks
+*.keystore
+
+# Database dumps written by deploy/backup.sh
+deploy/backups/
+
 # Environment and secrets
 .env
 .env.*

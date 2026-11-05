@@ -1,0 +1,75 @@
+#
+# Production stack for a single Lightsail/EC2 box: Caddy (TLS) → app → Postgres.
+#
+# Only Caddy publishes ports. The app and the database are reachable on the
+# internal compose network and nowhere else, so Postgres is never exposed to the
+# internet even though it runs on the same machine.
+#
+# Run from this directory, with a .env alongside (see env.example):
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: chills-erp-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Interpolated into the Caddyfile at startup.
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Holds the issued certificates. Losing this volume means re-issuing, and
+      # Let's Encrypt rate-limits that — keep it.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  app:
+    build:
+      # The Dockerfile lives at the repo root, one level up.
+      context: ..
+      dockerfile: Dockerfile
+    image: chills-erp:latest
+    container_name: chills-erp-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Built here rather than in .env so the password exists in exactly one
+      # place. `postgres` is the service name below, resolved on the internal
+      # network — not localhost, and not a public address.
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/chills_erp?schema=public
+      NODE_ENV: production
+    # Deliberately NOT `ports:` — Caddy is the only way in.
+    expose:
+      - "3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: chills-erp-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chills_erp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chills_erp"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

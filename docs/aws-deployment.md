@@ -1,8 +1,15 @@
-# Deploying Chills ERP to AWS
+# Deploying Chills ERP to AWS (managed services)
 
 The app is a single Next.js process plus a PostgreSQL database. Nothing else is
 required — no Redis, no queue, no object store (odometer photos are stored in the
 database as compressed JPEG data URLs).
+
+> This doc covers the managed path: App Runner or ECS Fargate plus RDS, roughly
+> ₹2,550/month. For the cheaper single-box path actually in use — Lightsail with
+> Caddy, the app, and Postgres on one instance, about ₹1,100/month — see
+> [lightsail-deployment.md](lightsail-deployment.md). Prefer this managed setup
+> if your AWS account is still inside its 12-month free tier, which may cover
+> the RDS instance outright.
 
 ## Shape
 
