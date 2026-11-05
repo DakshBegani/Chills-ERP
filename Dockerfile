@@ -28,8 +28,13 @@ COPY . .
 # The client has to exist before `next build` typechecks anything importing it.
 RUN npx prisma generate
 
-# A DATABASE_URL must be present for the build to load the Prisma client, but it
-# is never connected to at build time. The real value is injected at runtime.
+# A DATABASE_URL must be present for the build to load the Prisma client. It is
+# never connected to, because the root layout sets `dynamic = "force-dynamic"`
+# and no page is prerendered. The real value is injected at runtime.
+#
+# If a build ever fails here with "Can't reach database server at 127.0.0.1:5432",
+# something has reintroduced static rendering — fix that rather than pointing
+# this at a real database.
 ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build?schema=public"
 ENV NEXT_TELEMETRY_DISABLED=1
 
