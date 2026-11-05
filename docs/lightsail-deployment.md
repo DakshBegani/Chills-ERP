@@ -150,7 +150,7 @@ C="docker compose -f docker-compose.prod.yml --profile admin"
 
 $C run --rm admin npx prisma migrate deploy
 $C run --rm admin npm run auth:seed:prod
-$C run --rm admin npm run import:masters   # fresh database only
+$C run --rm admin npm run import:masters:prod   # fresh database only
 ```
 
 > These run on the `admin` service, not `app`. The runtime image contains only
