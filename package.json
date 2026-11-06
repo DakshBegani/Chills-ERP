@@ -13,6 +13,7 @@
     "db:logs": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:/Applications/Docker.app/Contents/Resources/cli-plugins:$PATH\" docker-compose logs -f postgres",
     "auth:seed": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" tsx scripts/seed-staff-accounts.ts",
     "auth:seed:prod": "tsx scripts/seed-staff-accounts.ts",
+    "seed:system:prod": "tsx scripts/seed-system-user.ts",
     "db:clone-dev": "tsx scripts/clone-dev-data.ts",
     "db:clone-staging": "tsx scripts/clone-dev-data.ts --staging",
     "db:migrate": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" prisma migrate dev",
