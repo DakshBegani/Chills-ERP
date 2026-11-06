@@ -80,12 +80,12 @@ In the Lightsail console (**region: Mumbai / ap-south-1**):
 
 ## 2. Point your domain at it
 
-Add an **A record** for `erp.yourdomain.com` → the static IP, at your registrar.
+Add an **A record** for `erp.chillsicecreams.com` → the static IP, at your registrar.
 
 Verify before continuing, because certificate issuance fails if DNS is wrong:
 
 ```bash
-dig +short erp.yourdomain.com     # must print your static IP
+dig +short erp.chillsicecreams.com     # must print your static IP
 ```
 
 DNS can take a few minutes to propagate.
@@ -166,7 +166,7 @@ $C run --rm admin npm run import:masters:prod   # fresh database only
 Check it:
 
 ```bash
-curl https://erp.yourdomain.com/api/health     # {"status":"ok"}
+curl https://erp.chillsicecreams.com/api/health     # {"status":"ok"}
 ```
 
 Then open the URL in a browser and sign in. **Do this before building the APK** —
@@ -239,7 +239,7 @@ Then for each APK build:
 
 ```bash
 cd ..
-CAPACITOR_SERVER_URL="https://erp.yourdomain.com" npx cap sync android
+CAPACITOR_SERVER_URL="https://erp.chillsicecreams.com" npx cap sync android
 cd android && ./gradlew assembleRelease
 ```
 
