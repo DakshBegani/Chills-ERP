@@ -1,28 +1,47 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Playfair_Display, Source_Sans_3 } from "next/font/google";
+import localFont from "next/font/local";
 import { AppProviders } from "@/components/AppProviders";
 import { AppShell } from "@/components/AppShell";
 import "./globals.css";
 
-const sourceSans = Source_Sans_3({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+// Fonts are vendored in ./fonts rather than fetched from Google at build time.
+// next/font/google downloads during `next build`, which made every deploy
+// depend on fonts.googleapis.com being reachable — a build on the server failed
+// outright when that request did not come back. These are the same faces, latin
+// subset only, ~95 KB total, and they also load from Mumbai rather than
+// Google's CDN at runtime.
+//
+// To change a weight or family, download the replacement .woff2 into ./fonts
+// rather than reaching for next/font/google again.
+
+const sourceSans = localFont({
+  src: "./fonts/source-sans-3.woff2",
+  // Variable font: one file covers the whole 400–700 range.
+  weight: "400 700",
   variable: "--font-body",
-  display: "swap"
+  display: "swap",
+  fallback: ["system-ui", "sans-serif"]
 });
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const playfair = localFont({
+  src: "./fonts/playfair-display.woff2",
+  weight: "400 700",
   variable: "--font-display",
-  display: "swap"
+  display: "swap",
+  fallback: ["Georgia", "serif"]
 });
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+// IBM Plex Mono is not published as a variable font, so each weight is its own
+// file.
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-600.woff2", weight: "600", style: "normal" }
+  ],
   variable: "--font-mono",
-  display: "swap"
+  display: "swap",
+  fallback: ["ui-monospace", "monospace"]
 });
 
 export const metadata: Metadata = {
