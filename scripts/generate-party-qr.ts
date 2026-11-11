@@ -18,7 +18,7 @@
  *   parties-qr.csv      index, opens in Excel
  *   print-sheet.html    A4 sheet of labels — open and print
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import QRCode from "qrcode";
@@ -61,8 +61,27 @@ async function main() {
   const limit = limitArg > -1 ? Number(process.argv[limitArg + 1]) : undefined;
   const includeInactive = process.argv.includes("--all");
 
+  // `--numbers <file>` restricts output to the party numbers listed in that
+  // file, one per line. The party table carries far more rows than the business
+  // actually trades with, and a sticker per dead shop is paid for twice: once
+  // at the printer, and again by a delivery hand scrolling past it.
+  const numbersArg = process.argv.indexOf("--numbers");
+  let only: string[] | undefined;
+  if (numbersArg > -1) {
+    const file = process.argv[numbersArg + 1];
+    const raw = await readFile(file, "utf8");
+    only = raw
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    console.log(`Restricting to ${only.length} party numbers from ${file}`);
+  }
+
   const parties = await prisma.party.findMany({
-    where: includeInactive ? {} : { isActive: true },
+    where: {
+      ...(includeInactive ? {} : { isActive: true }),
+      ...(only ? { partyNumber: { in: only } } : {})
+    },
     include: { route: { select: { code: true } } },
     orderBy: { partyNumber: "asc" },
     ...(Number.isFinite(limit) && limit ? { take: limit } : {})
@@ -71,6 +90,12 @@ async function main() {
   if (!parties.length) {
     console.log("No parties found. Run `npm run import:masters` first.");
     return;
+  }
+
+  if (only && parties.length !== only.length) {
+    // Loud, because a silently short run means missing stickers that nobody
+    // notices until a counter cannot be scanned.
+    console.warn(`WARNING: asked for ${only.length} parties, matched ${parties.length}.`);
   }
 
   await mkdir(PNG_DIR, { recursive: true });

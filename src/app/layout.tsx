@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { AppProviders } from "@/components/AppProviders";
 import { AppShell } from "@/components/AppShell";
+import { VersionWatcher } from "@/components/VersionWatcher";
 import "./globals.css";
 
 // Fonts are vendored in ./fonts rather than fetched from Google at build time.
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${sourceSans.variable} ${playfair.variable} ${plexMono.variable}`} suppressHydrationWarning>
+        <VersionWatcher />
         <AppProviders>
           <AppShell>{children}</AppShell>
         </AppProviders>

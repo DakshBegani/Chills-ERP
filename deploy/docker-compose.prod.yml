@@ -35,6 +35,10 @@ services:
       # The Dockerfile lives at the repo root, one level up.
       context: ..
       dockerfile: Dockerfile
+      args:
+        # deploy.sh sets this per deploy; it is what tells a running phone that
+        # the server has moved on and the page should reload.
+        BUILD_ID: ${BUILD_ID:-unset}
     image: chills-erp:latest
     container_name: chills-erp-app
     restart: unless-stopped

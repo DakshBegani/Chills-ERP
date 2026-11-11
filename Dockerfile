@@ -38,6 +38,12 @@ RUN npx prisma generate
 ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build?schema=public"
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# Pinned here rather than generated inside next.config.ts, which Next may
+# evaluate more than once per build — a drifting value would hand the client a
+# different id from the server and make VersionWatcher reload forever.
+ARG BUILD_ID
+ENV BUILD_ID=${BUILD_ID:-unset}
+
 RUN npm run build
 
 # ───────────────────────────────── runtime ──────────────────────────────

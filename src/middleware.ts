@@ -18,7 +18,11 @@ const PUBLIC_PATHS = [
   "/api/auth/session",
   "/api/auth/logout",
   // Probed by the load balancer, which has no session.
-  "/api/health"
+  "/api/health",
+  // Returns only the running build id. VersionWatcher polls it from the login
+  // screen too, so an outdated app can discover it is outdated before anyone
+  // signs in — behind the gate it would answer 401 and never trigger a reload.
+  "/api/version"
 ];
 
 function isPublic(pathname: string) {

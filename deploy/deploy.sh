@@ -20,7 +20,11 @@ fi
 echo "==> Pulling latest code"
 git -C .. pull --ff-only
 
-echo "==> Building image (3-5 min on a 2 GB box; swap must be on)"
+# A new id per deploy. Phones running the previous build see it change via
+# /api/version and reload themselves, instead of failing on a Server Action
+# that no longer exists.
+export BUILD_ID="$(date -u +%Y%m%d%H%M%S)"
+echo "==> Building image as build ${BUILD_ID} (3-5 min on a 2 GB box; swap must be on)"
 "${COMPOSE[@]}" build app
 
 echo "==> Ensuring database is up"
