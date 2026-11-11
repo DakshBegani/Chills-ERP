@@ -1,7 +1,11 @@
 ext {
     minSdkVersion = 24
+    // Compiled against 36 because Capacitor 8 requires it, but targeting 35.
+    // The APK is sideloaded, so there is no Play requirement to target the
+    // newest SDK, and a target two releases ahead of the phones in the field
+    // is a parsing risk on OEM ROMs for no benefit.
     compileSdkVersion = 36
-    targetSdkVersion = 36
+    targetSdkVersion = 35
     androidxActivityVersion = '1.11.0'
     androidxAppCompatVersion = '1.7.1'
     androidxCoordinatorLayoutVersion = '1.3.0'
