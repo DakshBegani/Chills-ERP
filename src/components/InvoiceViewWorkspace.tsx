@@ -210,10 +210,10 @@ export function InvoiceViewWorkspace({ id }: { id: string }) {
                   <span>Amount (₹)</span>
                   <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" placeholder="0" />
                 </label>
-                {mode === "Cheque" || mode === "Bank transfer" ? (
+                {mode !== "Cash" ? (
                   <label className="field">
-                    <span>{mode === "Cheque" ? "Cheque no." : "Reference no."}</span>
-                    <input value={referenceNumber} onChange={(event) => setReferenceNumber(event.target.value)} placeholder="Optional" />
+                    <span>{mode === "Cheque" ? "Cheque no." : mode === "UPI" ? "UPI reference (UTR)" : "Reference no."}</span>
+                    <input value={referenceNumber} onChange={(event) => setReferenceNumber(event.target.value)} placeholder={mode === "UPI" ? "Last digits of UTR" : "Optional"} />
                   </label>
                 ) : null}
               </div>

@@ -6309,6 +6309,14 @@ tr:last-child td {
 .dsr-table td small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .dsr-table tr:last-child td { border-bottom: 0; }
 
+/* Bills & collections: party names and references need room, so columns size themselves. */
+.dsr-bills-table th:not(:first-child),
+.dsr-bills-table td:not(:first-child) { width: auto; }
+.dsr-bills-table th:nth-child(2),
+.dsr-bills-table td:nth-child(2) { text-align: left; }
+.dsr-bills-table td { overflow-wrap: anywhere; }
+.dsr-bills-table tfoot td { border-top: 2px solid var(--ink); border-bottom: 0; }
+
 /* ---- Confirmation animation -------------------------------------------------- */
 .success-confirmation-card {
   gap: 6px;

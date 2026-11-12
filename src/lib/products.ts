@@ -3,6 +3,8 @@ import masterProducts from "../../data/product-master-price-list.json";
 export type ErpProduct = {
   productNumber: string;
   sku: string;
+  /** Factory item name (tbl_itemmaster.item_name) — the key the factory database knows this product by. */
+  sourceCode: string;
   sourceName: string;
   name: string;
   invoicePrintName: string;

@@ -53,7 +53,7 @@ export function PaymentSheet({
       mode: choice,
       amount: paid,
       account: choice === "UPI" ? account : undefined,
-      referenceNumber: choice === "Cheque" ? reference.trim() || undefined : undefined,
+      referenceNumber: choice === "Cheque" || choice === "UPI" ? reference.trim() || undefined : undefined,
       paymentId
     });
   }
@@ -110,10 +110,10 @@ export function PaymentSheet({
                 <span>Amount received (₹)</span>
                 <input value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" />
               </label>
-              {choice === "Cheque" ? (
+              {choice === "Cheque" || choice === "UPI" ? (
                 <label className="field">
-                  <span>Cheque no.</span>
-                  <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Optional" />
+                  <span>{choice === "Cheque" ? "Cheque no." : "UPI reference (UTR)"}</span>
+                  <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder={choice === "Cheque" ? "Optional" : "Last digits of UTR"} />
                 </label>
               ) : null}
             </div>

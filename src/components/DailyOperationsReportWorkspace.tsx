@@ -9,6 +9,16 @@ import { AUTO_CLOSE_LABEL } from "@/lib/counter-visits";
 import { DailyVehicleReport, localDateKey } from "@/lib/daily-reports";
 
 type DsrProductRow = { sku: string; productName: string; loaded: number; removed: number; sold: number; soldAmount: number; inVehicle: number };
+type DsrBillRow = {
+  invoiceId: string;
+  invoiceNumber: string;
+  orderNumber: string | null;
+  partyName: string;
+  billAmount: number;
+  receivedAmount: number;
+  paymentModes: string | null;
+  upiReference: string | null;
+};
 type Dsr = {
   date: string;
   vehicleId: string;
@@ -18,6 +28,7 @@ type Dsr = {
   invoiceCount: number;
   soldAmount: number;
   collectedAmount: number;
+  bills: DsrBillRow[];
   products: DsrProductRow[];
   totals: { loaded: number; sold: number; inVehicle: number };
 };
@@ -113,11 +124,9 @@ export function DailyOperationsReportWorkspace() {
           <h1>{isFieldProfile ? "My Daily Report" : "Daily Stock Report"}</h1>
           <p>{new Date(`${reportDate}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</p>
         </div>
-        {!isFieldProfile ? (
-          <button type="button" className="button secondary icon-only no-print" onClick={() => void import("@/lib/native-files").then(({ printScreen }) => printScreen("Daily Stock Report")).catch((error: Error) => setMessage(error.message))} aria-label="Print report">
-            <Printer size={17} aria-hidden="true" />
-          </button>
-        ) : null}
+        <button type="button" className="button secondary icon-only no-print" onClick={() => void import("@/lib/native-files").then(({ printScreen }) => printScreen("Daily Stock Report")).catch((error: Error) => setMessage(error.message))} aria-label="Print report">
+          <Printer size={17} aria-hidden="true" />
+        </button>
       </header>
 
       {!isFieldProfile ? (
@@ -166,6 +175,49 @@ export function DailyOperationsReportWorkspace() {
           </>
         ) : null}
       </section>
+
+      {/*
+        Bill-by-bill cash sheet: order, party, billed, received and the UPI
+        reference — printed in the evening and verified against actual cash.
+      */}
+      {!isMarketingVehicle ? (
+        <section className="panel dsr-bills-panel">
+          <div className="section-toolbar">
+            <h2>Bills &amp; collections</h2>
+            <span className="muted-count">{dsr?.bills.length ?? 0} bills</span>
+          </div>
+          {isDsrLoading ? (
+            <div className="table-empty">Loading…</div>
+          ) : dsr?.bills.length ? (
+            <table className="dsr-table dsr-bills-table">
+              <thead>
+                <tr><th>Order</th><th>Party</th><th>Bill ₹</th><th>Received ₹</th><th>UPI ref</th></tr>
+              </thead>
+              <tbody>
+                {dsr.bills.map((bill) => (
+                  <tr key={bill.invoiceId}>
+                    <td>{bill.orderNumber ?? "—"}<small>{bill.invoiceNumber}</small></td>
+                    <td>{bill.partyName}</td>
+                    <td>{money(bill.billAmount)}</td>
+                    <td>{money(bill.receivedAmount)}{bill.paymentModes ? <small>{bill.paymentModes}</small> : null}</td>
+                    <td>{bill.upiReference ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={2}><strong>Total</strong></td>
+                  <td><strong>{money(dsr.bills.reduce((total, bill) => total + bill.billAmount, 0))}</strong></td>
+                  <td><strong>{money(dsr.bills.reduce((total, bill) => total + bill.receivedAmount, 0))}</strong></td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          ) : (
+            <div className="table-empty">No bills on this day.</div>
+          )}
+        </section>
+      ) : null}
 
       {/*
         The counter round is the day's real story — including the counters that

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { flushFactorySync } from "@/lib/factory/factory-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await prisma.$queryRaw`SELECT 1`;
+    // Piggyback on the probe to drain any factory-mirror jobs a crash or
+    // factory outage left pending. Fire-and-forget: never slows the probe.
+    void flushFactorySync().catch(() => undefined);
     return NextResponse.json(
       { status: "ok" },
       { headers: { "Cache-Control": "no-store" } }

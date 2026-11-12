@@ -37,7 +37,9 @@
     "day:auto-close": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" tsx scripts/auto-close-days.ts",
     "day:auto-close:prod": "tsx scripts/auto-close-days.ts",
     "qr:generate": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" tsx scripts/generate-party-qr.ts",
-    "qr:generate:prod": "tsx scripts/generate-party-qr.ts"
+    "qr:generate:prod": "tsx scripts/generate-party-qr.ts",
+    "factory:setup": "tsx scripts/setup-factory-db.ts",
+    "factory:setup:dev": "FACTORY_DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/ChillsAmo_ERP2627?schema=public\" tsx scripts/setup-factory-db.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

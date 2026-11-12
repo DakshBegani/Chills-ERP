@@ -1,6 +1,7 @@
 import { CustomerCategory, InvoicePaymentStatus, OrderStatus, PaymentMode as PrismaPaymentMode, Prisma, ReferenceType, StockTransactionType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { DeliveryStockItem, LocalInvoice, LocalOrder, LocalOrderItem, LocalPayment, normalizeInvoice, PaymentMode } from "@/lib/local-erp";
+import { flushFactorySync, queueFactorySync } from "@/lib/factory/factory-sync";
 import { defaultVehicles } from "@/lib/operations";
 import { cached, invalidateCache } from "@/lib/server-cache";
 
@@ -334,10 +335,14 @@ export async function upsertLocalOrder(order: LocalOrder) {
       }))
     });
 
+    // Mirror new orders into the factory database (idempotent on retries/edits).
+    await queueFactorySync(tx, "ORDER", savedOrder.id);
+
     return tx.order.findUniqueOrThrow({ where: { id: savedOrder.id }, include: orderInclude });
   }, writeTransactionOptions).then(dbOrderToLocal);
 
   invalidateCache("erp:orders", "erp:bootstrap");
+  void flushFactorySync().catch(() => undefined);
   return savedOrder;
 }
 
@@ -500,10 +505,15 @@ export async function upsertLocalInvoice(input: LocalInvoice) {
     }
     await syncInvoicePaymentTotals(tx, savedInvoice.id);
 
+    // Mirror the bill and any new payments into the factory database.
+    await queueFactorySync(tx, "INVOICE", savedInvoice.id);
+    for (const payment of newPayments) await queueFactorySync(tx, "PAYMENT", payment.id);
+
     return tx.invoice.findUniqueOrThrow({ where: { id: savedInvoice.id }, include: invoiceInclude });
   }, writeTransactionOptions).then(dbInvoiceToLocal);
 
   invalidateCache("erp:invoices", "erp:orders", "erp:stock", "erp:bootstrap");
+  void flushFactorySync().catch(() => undefined);
   return savedInvoice;
 }
 

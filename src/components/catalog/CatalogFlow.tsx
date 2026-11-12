@@ -185,7 +185,6 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [scannerMessage, setScannerMessage] = useState("");
   const scannerId = `counter-scanner-${useId().replaceAll(":", "")}`;
-  const scannerRef = useRef<import("html5-qrcode").Html5Qrcode | null>(null);
   const partyOptions = useMemo(() => rankedPartyOptions(parties, search, 30), [parties, search]);
   const currentParty = parties.find((party) => party.partyNumber === draft.partyNumber);
   const itemCount = Object.values(draft.quantities).filter((value) => value > 0).length;
@@ -200,20 +199,53 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   const partiesRef = useRef(parties);
   partiesRef.current = parties;
 
+  /*
+    Camera lifecycle rules, learned the hard way (black screen on the second
+    open): exactly ONE owner may stop the camera. Before, a successful scan
+    stopped the scanner in the decode callback while the effect cleanup stopped
+    it again — the double stop left the Android WebView holding a dead video
+    track, and every scanner after that showed black until the app restarted.
+    Now the decode callback only closes the overlay; the cleanup below does the
+    stop → clear sequence, awaiting start first so a quick open/close can't
+    race it. (`aspectRatio` is also gone: several Android WebViews render a
+    black preview when it is constrained.)
+  */
   useEffect(() => {
     if (!isScannerOpen) return;
     let cancelled = false;
     let handled = false;
+    let scanner: import("html5-qrcode").Html5Qrcode | null = null;
+    let starting: Promise<unknown> | null = null;
+
+    async function stopScanner() {
+      const active = scanner;
+      scanner = null;
+      if (!active) return;
+      try {
+        await starting;
+      } catch {
+        // start() itself failed; there is nothing running to stop.
+      }
+      try {
+        if (active.isScanning) await active.stop();
+      } catch {
+        // Already stopped.
+      }
+      try {
+        active.clear();
+      } catch {
+        // The container is already gone from the DOM.
+      }
+    }
 
     async function startScanner() {
       try {
         const { Html5Qrcode } = await import("html5-qrcode");
         if (cancelled) return;
-        const scanner = new Html5Qrcode(scannerId, false);
-        scannerRef.current = scanner;
-        await scanner.start(
+        scanner = new Html5Qrcode(scannerId, false);
+        starting = scanner.start(
           { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 230, height: 230 }, aspectRatio: 1 },
+          { fps: 10, qrbox: { width: 230, height: 230 } },
           (decodedText) => {
             if (handled) return;
             const code = partyNumberFromQr(decodedText).toLowerCase();
@@ -228,13 +260,15 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
             } catch {
               // optional
             }
-            void scanner.stop().catch(() => undefined).finally(() => {
-              setIsScannerOpen(false);
-              choose(match.partyNumber);
-            });
+            // Closing the overlay triggers this effect's cleanup, which stops the camera.
+            setIsScannerOpen(false);
+            choose(match.partyNumber);
           },
           () => undefined
         );
+        await starting;
+        // The overlay closed while the camera was still warming up.
+        if (cancelled) await stopScanner();
       } catch {
         if (!cancelled) setScannerMessage("Camera could not start. Allow camera access in phone settings, or search the shop below.");
       }
@@ -243,10 +277,7 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
     void startScanner();
     return () => {
       cancelled = true;
-      const scanner = scannerRef.current;
-      scannerRef.current = null;
-      if (scanner?.isScanning) void scanner.stop().catch(() => undefined).finally(() => scanner.clear());
-      else scanner?.clear();
+      void stopScanner();
     };
   }, [choose, isScannerOpen, scannerId]);
 

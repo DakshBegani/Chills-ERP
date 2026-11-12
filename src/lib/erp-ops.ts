@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { calculateLineAmount, roundMoney } from "@/lib/finance";
 import { createId } from "@/lib/id";
 import { DeliveryStockItem, LocalOrder, PaymentMode } from "@/lib/local-erp";
+import { flushFactorySync, queueFactorySync } from "@/lib/factory/factory-sync";
 import { invalidateCache } from "@/lib/server-cache";
 import {
   allocateOrderNumber,
@@ -172,6 +173,7 @@ export async function createSale(input: CreateSaleInput) {
         include: { party: true, assignedVehicle: true, items: { include: { product: true } }, invoices: { select: { id: true } } }
       });
       order = created;
+      await queueFactorySync(tx, "ORDER", created.id);
     }
 
     // Prices come from the order lines (what the customer agreed to); new lines fall back to the product price.
@@ -259,7 +261,7 @@ export async function createSale(input: CreateSaleInput) {
     // Payment collected at the counter is saved in the same transaction as the invoice.
     const paidNow = roundMoney(Math.min(Math.max(0, Number(input.payment?.amount) || 0), totalAmount));
     if (input.payment && paidNow > 0) {
-      await tx.payment.create({
+      const payment = await tx.payment.create({
         data: {
           id: input.payment.paymentId || createId("payment"),
           partyId: order.partyId,
@@ -269,10 +271,13 @@ export async function createSale(input: CreateSaleInput) {
           account: input.payment.account || null,
           referenceNumber: input.payment.referenceNumber || null,
           collectedByUserId: userId
-        }
+        },
+        select: { id: true }
       });
       await syncInvoicePaymentTotals(tx, invoice.id);
+      await queueFactorySync(tx, "PAYMENT", payment.id);
     }
+    await queueFactorySync(tx, "INVOICE", invoice.id);
 
     const billedBySku = new Map(invoiceLines.map((line) => [line.product.sku, line.boxes]));
     for (const item of order.items) {
@@ -287,6 +292,7 @@ export async function createSale(input: CreateSaleInput) {
   }, writeTransactionOptions);
 
   invalidateCache("erp:orders", "erp:invoices", "erp:stock", "erp:bootstrap");
+  void flushFactorySync().catch(() => undefined);
   const [order, invoice, stock] = await Promise.all([getOrder(result.orderId), getInvoice(result.invoiceId), vehicleStock(stockVehicleIdUsed)]);
   return { order, invoice, stock, alreadyBilled: result.alreadyBilled };
 }
@@ -315,7 +321,7 @@ export async function recordPayment(input: { invoiceId: string; amount: number; 
     const due = roundMoney(Number(invoice.totalAmount) - Number(invoice.paidAmount));
     const amount = roundMoney(Math.min(Math.max(0, Number(input.amount) || 0), due));
     if (amount <= 0) throw new BusinessRuleError(due <= 0 ? "This invoice is already fully paid." : "Enter a valid amount.", 400);
-    await tx.payment.create({
+    const payment = await tx.payment.create({
       data: {
         id: input.paymentId || createId("payment"),
         partyId: invoice.partyId,
@@ -326,13 +332,16 @@ export async function recordPayment(input: { invoiceId: string; amount: number; 
         referenceNumber: input.referenceNumber || null,
         notes: input.notes || null,
         collectedByUserId: userId
-      }
+      },
+      select: { id: true }
     });
     await syncInvoicePaymentTotals(tx, invoice.id);
+    await queueFactorySync(tx, "PAYMENT", payment.id);
     return invoice.id;
   }, writeTransactionOptions);
 
   invalidateCache("erp:invoices", "erp:bootstrap");
+  void flushFactorySync().catch(() => undefined);
   return getInvoice(invoiceId);
 }
 
@@ -419,6 +428,18 @@ export async function assignOrderToVehicle(orderId: string, vehicle: { id: strin
 
 type DsrProductRow = { sku: string; productName: string; loaded: number; removed: number; sold: number; soldAmount: number; inVehicle: number };
 
+/** One row per bill of the day: what was billed, what was received, and the UPI reference when paid by UPI. */
+export type DsrBillRow = {
+  invoiceId: string;
+  invoiceNumber: string;
+  orderNumber: string | null;
+  partyName: string;
+  billAmount: number;
+  receivedAmount: number;
+  paymentModes: string | null;
+  upiReference: string | null;
+};
+
 export type DailyStockReport = {
   date: string;
   vehicleId: string;
@@ -428,6 +449,7 @@ export type DailyStockReport = {
   invoiceCount: number;
   soldAmount: number;
   collectedAmount: number;
+  bills: DsrBillRow[];
   products: DsrProductRow[];
   totals: { loaded: number; sold: number; inVehicle: number };
 };
@@ -463,13 +485,36 @@ export async function dailyStockReport(vehicleId: string, kind: "MARKETING" | "D
       invoiceCount: 0,
       soldAmount: 0,
       collectedAmount: 0,
+      bills: [],
       products: [],
       totals: { loaded: 0, sold: 0, inVehicle: 0 }
     };
   }
 
-  const [orders, productRows, invoiceTotals] = await Promise.all([
+  // Bill-by-bill cash sheet: each invoice of the day with what was received
+  // against it (any date) and the UPI references, so the evening cash count can
+  // be verified line by line and printed.
+  const billsQuery = prisma.$queryRaw<{ invoiceId: string; invoiceNumber: string; orderNumber: string | null; partyName: string; billAmount: Prisma.Decimal; receivedAmount: Prisma.Decimal | null; paymentModes: string | null; upiReference: string | null }[]>`
+    SELECT i."id" AS "invoiceId", i."invoiceNumber", o."orderNumber", p."name" AS "partyName",
+           i."totalAmount" AS "billAmount",
+           pay.received AS "receivedAmount", pay.modes AS "paymentModes", pay.upi_refs AS "upiReference"
+    FROM "invoices" i
+    JOIN "orders" o ON o."id" = i."orderId"
+    JOIN "vehicles" v ON v."id" = o."assignedVehicleId"
+    JOIN "parties" p ON p."id" = i."partyId"
+    LEFT JOIN LATERAL (
+      SELECT SUM(pm."amount") AS received,
+             string_agg(DISTINCT pm."paymentMode"::text, ', ') AS modes,
+             string_agg(pm."referenceNumber", ', ') FILTER (WHERE pm."paymentMode" = 'UPI' AND NULLIF(pm."referenceNumber", '') IS NOT NULL) AS upi_refs
+      FROM "payments" pm WHERE pm."invoiceId" = i."id"
+    ) pay ON TRUE
+    WHERE v."vehicleNumber" = ${vehicleNumber} AND ${localDate(Prisma.sql`i."invoiceDate"`)} = ${day}
+    ORDER BY i."invoiceDate"
+  `;
+
+  const [orders, bills, productRows, invoiceTotals] = await Promise.all([
     ordersQuery,
+    billsQuery,
     prisma.$queryRaw<{ sku: string; productName: string; loaded: bigint; removed: bigint; sold: bigint; soldAmount: Prisma.Decimal; inVehicle: bigint }[]>`
       WITH loads AS (
         SELECT st."productId",
@@ -539,6 +584,16 @@ export async function dailyStockReport(vehicleId: string, kind: "MARKETING" | "D
     invoiceCount: Number(totals?.invoiceCount ?? 0),
     soldAmount: Number(totals?.soldAmount ?? 0),
     collectedAmount: Number(totals?.collectedAmount ?? 0),
+    bills: bills.map((bill) => ({
+      invoiceId: bill.invoiceId,
+      invoiceNumber: bill.invoiceNumber,
+      orderNumber: bill.orderNumber,
+      partyName: bill.partyName,
+      billAmount: Number(bill.billAmount),
+      receivedAmount: Number(bill.receivedAmount ?? 0),
+      paymentModes: bill.paymentModes,
+      upiReference: bill.upiReference
+    })),
     products,
     totals: {
       loaded: products.reduce((total, row) => total + row.loaded, 0),

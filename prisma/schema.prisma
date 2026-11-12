@@ -583,6 +583,38 @@ model AuditLog {
 }
 
 // ---------------------------------------------------------------------------
+// Factory synchronisation
+//
+// The factory keeps its own PostgreSQL database (tbl_order_header,
+// tbl_masteraccountstable, tbl_itemstockledger, …) that Back Office works on
+// through PgAdmin and the Access forms. Every order, bill and payment the app
+// records must also appear there. Writes are queued here inside the same
+// transaction as the app's own write, then pushed to the factory database by
+// the flusher — so a factory outage can never block billing, and nothing is
+// ever lost: the job stays PENDING until it lands.
+// ---------------------------------------------------------------------------
+
+model FactorySyncJob {
+  id         String   @id @default(cuid())
+  /// ORDER | INVOICE | PAYMENT
+  kind       String
+  /// Primary key of the app-side row (orders.id / invoices.id / payments.id).
+  appId      String
+  /// PENDING | SYNCED | FAILED (FAILED only after repeated attempts; retryable).
+  status     String   @default("PENDING")
+  attempts   Int      @default(0)
+  lastError  String?  @db.Text
+  /// Factory-side key once written (e.g. tbl_order_header.order_no).
+  factoryRef String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([kind, appId])
+  @@index([status, createdAt])
+  @@map("factory_sync_jobs")
+}
+
+// ---------------------------------------------------------------------------
 // Staff authentication
 //
 // StaffAccount is the credential record for the people who actually sign in to
