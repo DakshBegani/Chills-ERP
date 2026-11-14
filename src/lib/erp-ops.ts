@@ -372,6 +372,8 @@ export async function saveVehicleStock(vehicleId: string, items: SaleLine[]) {
       const delta = (wantedByProduct.get(productId) ?? 0) - (currentByProduct.get(productId) ?? 0);
       if (!delta) continue;
       movements.push({
+        // Explicit id so each movement can be mirrored to the factory as a transfer order.
+        id: createId("stocktx"),
         productId,
         transactionType: delta > 0 ? StockTransactionType.INWARD : StockTransactionType.ADJUSTMENT,
         quantityBoxes: delta,
@@ -395,9 +397,13 @@ export async function saveVehicleStock(vehicleId: string, items: SaleLine[]) {
       notes: "Delivery vehicle stock snapshot"
     }));
     if (snapshot.length || movements.length) await tx.stockTransaction.createMany({ data: [...snapshot, ...movements] });
+
+    // Mirror each load/unload into the factory as a Factory↔cart transfer order.
+    for (const movement of movements) await queueFactorySync(tx, "VEHICLE_LOAD", movement.id as string);
   }, writeTransactionOptions);
 
   invalidateCache("erp:stock", "erp:bootstrap");
+  void flushFactorySync().catch(() => undefined);
   return vehicleStock(vehicleId);
 }
 

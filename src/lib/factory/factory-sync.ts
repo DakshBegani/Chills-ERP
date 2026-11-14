@@ -1,39 +1,66 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, ReferenceType, StockTransactionType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { factoryDb, factorySyncEnabled } from "@/lib/factory/factory-client";
+import { createId } from "@/lib/id";
+import { defaultVehicles } from "@/lib/operations";
 import { erpProducts } from "@/lib/products";
+import { invalidateCache } from "@/lib/server-cache";
 
 /**
- * Pushes the app's orders, bills and payments into the factory database so the
- * factory's PgAdmin / Access reports always show the same business as the app.
+ * Keeps the app and the factory database (ChillsAmo_ERP2627) telling the same
+ * story, in both directions.
  *
- * How a write flows:
- *   1. The app transaction calls queueFactorySync(tx, kind, appId) — one outbox
- *      row, committed atomically with the order/invoice/payment itself.
- *   2. After commit the caller fires flushFactorySync() (fire-and-forget).
- *   3. The flusher runs each PENDING job against the factory database. A job
- *      that fails keeps its error and is retried on the next flush, so a
- *      factory outage delays the mirror but never loses or blocks a bill.
+ * The factory's stock engine is its ORDERS table — there is no separate stock
+ * ledger in use. Its reporting functions compute, for any location L:
  *
- * Factory-side conventions (copied from how Back Office's own entries look):
- *   - tbl_order_header/details: one row per order, item = factory item name.
- *   - tbl_masteraccountstable: billing = debit party / credit Sales;
- *     payment = debit cash-or-bank account / credit party.
- *   - tbl_itemstockledger: one row per billed item with quantityout and a
- *     running closing stock for the Factory location.
- *   - every row the app writes carries entry_source = 'Application'; rows made
- *     in PgAdmin / Access default to 'Factory' (see scripts/setup-factory-db.ts).
+ *   stock in  L  += order_details.qty where order_header.party_name       = L
+ *   stock out L  -= order_details.qty where order_header.dispatch_location = L
+ *   (both only when status = 'DeliveryAccountsCompleted')
+ *
+ * The delivery carts are locations: CowFiroz, CoWDharmendra, CowUmesh (their
+ * exact spellings in tbl_partymaster, category 'Transfer'). So:
+ *
+ *   App → factory
+ *   - order placed          → tbl_order_header/details, status OrderReceived
+ *   - bill generated        → header gets bill_no, dispatch_location = cart,
+ *                             status DeliveryAccountsCompleted (this is what
+ *                             reduces the cart's stock in factory reports);
+ *                             accounts entry debit party / credit Sales
+ *   - payment received      → accounts entry debit cash-or-UPI / credit party
+ *   - stock loaded in app   → "transfer order": party_name = cart,
+ *                             dispatch_location = Factory (and the reverse for
+ *                             stock taken off the cart)
+ *
+ *   Factory → app
+ *   - a completed factory-entered order whose party_name is a cart (stock
+ *     loaded via Access/PgAdmin) adds those boxes to the cart in the app;
+ *     one whose dispatch_location is a cart removes them.
+ *
+ * Everything flows through the factory_sync_jobs outbox: queued in the same
+ * transaction as the app write, pushed after commit, retried until it lands.
+ * Rows the app writes carry entry_source='Application'; factory rows default
+ * to 'Factory' — which is also how the pull avoids re-importing its own work.
  */
 
-export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT";
+export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD";
 
 const ENTRY_SOURCE_APP = "Application";
 const SOURCE_MODULE_APP = "APP";
 const FACTORY_LOCATION = process.env.FACTORY_LOCATION_ID?.trim() || "Factory";
+const STATUS_COMPLETED = "DeliveryAccountsCompleted";
 const MAX_ATTEMPTS = 10;
+const PULL_WATERMARK_KIND = "PULL_WATERMARK";
+const PULL_KIND = "STOCK_PULL";
 
 /** Factory item name (tbl_itemmaster.item_name) by app SKU, e.g. PM-1250CVPP → 1250CVPP. */
 const factoryItemNameBySku = new Map(erpProducts.map((product) => [product.sku, product.sourceCode || product.sourceName]));
+/** …and the reverse, lower-cased, for pulling factory-entered orders into the app. */
+const skuByFactoryItemName = new Map(erpProducts.map((product) => [(product.sourceCode || product.sourceName).toLowerCase(), product.sku]));
+
+/** Delivery carts: app vehicle id ↔ the factory's exact cart name. */
+const cartVehicles = defaultVehicles.filter((vehicle) => vehicle.kind === "DELIVERY");
+const cartNameByVehicleId = new Map(cartVehicles.map((vehicle) => [vehicle.id, vehicle.number]));
+const vehicleIdByCartName = new Map(cartVehicles.map((vehicle) => [vehicle.number.toLowerCase(), vehicle.id]));
 
 /** The factory works in IST; its date columns are plain dates. */
 function factoryDate(value: Date) {
@@ -59,10 +86,10 @@ let flushPromise: Promise<void> | null = null;
 let rerunRequested = false;
 
 /**
- * Push every pending job to the factory database. Single-flight per process,
- * but a call that arrives mid-flush requests one more pass — otherwise a job
- * committed while a flush was already reading the queue would sit PENDING
- * until some later write happened to come along.
+ * Push every pending job to the factory database and pull new factory-entered
+ * cart stock back. Single-flight per process, but a call that arrives
+ * mid-flush requests one more pass — otherwise a job committed while a flush
+ * was already reading the queue would sit PENDING until some later write.
  */
 export function flushFactorySync() {
   if (!factorySyncEnabled()) return Promise.resolve();
@@ -74,6 +101,7 @@ export function flushFactorySync() {
     do {
       rerunRequested = false;
       await runFlush();
+      await pullFactoryCartOrders().catch(() => undefined);
     } while (rerunRequested);
   })().finally(() => {
     flushPromise = null;
@@ -131,17 +159,27 @@ export async function factorySyncStatus() {
 async function runJob(kind: FactorySyncKind, appId: string, existingRef: string | null) {
   if (kind === "ORDER") return syncOrder(appId, existingRef);
   if (kind === "INVOICE") return syncInvoice(appId, existingRef);
+  if (kind === "VEHICLE_LOAD") return syncVehicleLoad(appId, existingRef);
   return syncPayment(appId, existingRef);
 }
 
 function itemNameFor(sku: string, printName: string) {
   const name = factoryItemNameBySku.get(sku);
-  if (!name) throw new Error(`No factory item mapping for SKU ${sku} (${printName}). Add it to the product master.`);
+  if (!name) throw new Error(`No factory item mapping for SKU ${sku} (${printName}). Add it to the factory item master.`);
   return name;
 }
 
+async function insertOrderDetails(ftx: Prisma.TransactionClient, orderNo: number, lines: { item: string; qty: number; rate: number }[]) {
+  for (const line of lines) {
+    await ftx.$executeRaw`
+      INSERT INTO tbl_order_details (line_id, order_no, item, qty, rate, bbd, scheme, entry_source)
+      VALUES (nextval('tbl_order_details_line_id_seq'), ${orderNo}, ${line.item}, ${line.qty}, ${line.rate}, 0, 0, ${ENTRY_SOURCE_APP})
+    `;
+  }
+}
+
 /* ------------------------------------------------------------------ */
-/* ORDER → tbl_order_header + tbl_order_details                        */
+/* ORDER → tbl_order_header + tbl_order_details (status OrderReceived) */
 /* ------------------------------------------------------------------ */
 
 async function syncOrder(orderId: string, existingRef: string | null) {
@@ -174,24 +212,23 @@ async function syncOrder(orderId: string, existingRef: string | null) {
       VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${factoryDate(order.orderDate)}::date, ${order.party.name}, 'OrderReceived', NOW(), 2, ${appTag}, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
       RETURNING order_no
     `;
-    for (const line of lines) {
-      await ftx.$executeRaw`
-        INSERT INTO tbl_order_details (line_id, order_no, item, qty, rate, bbd, scheme, entry_source)
-        VALUES (nextval('tbl_order_details_line_id_seq'), ${header.order_no}, ${line.item}, ${line.qty}, ${line.rate}, 0, 0, ${ENTRY_SOURCE_APP})
-      `;
-    }
+    await insertOrderDetails(ftx, header.order_no, lines);
     return String(header.order_no);
   });
 }
 
 /* ------------------------------------------------------------------ */
-/* INVOICE → accounts debit/credit + stock out + order status           */
+/* INVOICE → accounts entry + completed order (which IS the stock out)  */
 /* ------------------------------------------------------------------ */
 
 async function syncInvoice(invoiceId: string, existingRef: string | null) {
   const invoice = await prisma.invoice.findUnique({
     where: { id: invoiceId },
-    include: { party: true, order: true, items: { include: { product: true } } }
+    include: {
+      party: true,
+      order: { include: { assignedVehicle: true } },
+      items: { include: { product: true } }
+    }
   });
   if (!invoice) throw new Error("Invoice no longer exists in the app database.");
 
@@ -210,8 +247,14 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
     .filter((item) => item.quantityBoxes > 0)
     .map((item) => ({
       item: itemNameFor(item.product.sku, item.product.invoicePrintName),
-      qty: item.quantityBoxes
+      qty: item.quantityBoxes,
+      rate: Number(item.rate)
     }));
+
+  // Billing from a cart means the boxes leave that cart — the factory's stock
+  // reports read this straight from dispatch_location.
+  const vehicleNumber = invoice.order?.assignedVehicle?.vehicleNumber;
+  const dispatchLocation = vehicleNumber && vehicleIdByCartName.has(vehicleNumber.toLowerCase()) ? vehicleNumber : vehicleNumber ?? FACTORY_LOCATION;
 
   // The matching factory order (written by the ORDER job), if there is one.
   const orderJob = invoice.orderId
@@ -219,6 +262,7 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
     : null;
 
   const transactionDate = factoryDate(invoice.invoiceDate);
+  const appTag = `BILL ${invoice.invoiceNumber} (Chills ERP)`;
 
   return factory.$transaction(async (ftx) => {
     // 1. Party owes the business: debit party, credit Sales.
@@ -228,33 +272,27 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
       RETURNING id
     `;
 
-    // 2. Billed boxes leave factory stock: one ledger row per item with a
-    //    running closing balance, same shape the factory's own entries use.
-    for (const line of lines) {
-      const [item] = await ftx.$queryRaw<{ item_code: string }[]>`
-        SELECT item_code FROM tbl_itemmaster WHERE item_name = ${line.item} LIMIT 1
-      `;
-      const itemCode = item?.item_code ?? line.item;
-      const [last] = await ftx.$queryRaw<{ closingstock: number | null }[]>`
-        SELECT closingstock FROM tbl_itemstockledger
-        WHERE itemcode = ${itemCode} AND location = ${FACTORY_LOCATION}
-        ORDER BY transactiondate DESC, transactionid DESC
-        LIMIT 1
-      `;
-      const opening = Number(last?.closingstock ?? 0);
-      await ftx.$executeRaw`
-        INSERT INTO tbl_itemstockledger (transactionid, transactiondate, location, itemcode, openingstock, quantityin, quantityout, closingstock, batchno, entry_source)
-        VALUES (nextval('tbl_itemstockledger_transactionid_seq'), NOW(), ${FACTORY_LOCATION}, ${itemCode}, ${opening}, 0, ${line.qty}, ${opening - line.qty}, ${invoice.invoiceNumber}, ${ENTRY_SOURCE_APP})
-      `;
-    }
-
-    // 3. Close the loop on the factory order, when the bill came from one.
+    // 2. Complete the factory order so their stock engine counts the outflow.
     if (orderJob?.factoryRef) {
+      const orderNo = Number(orderJob.factoryRef);
       await ftx.$executeRaw`
         UPDATE tbl_order_header
-        SET bill_no = ${invoice.invoiceNumber}, status = 'InvoiceGenerated', dispatch_date = ${transactionDate}::date, dispatch_location = ${FACTORY_LOCATION}
-        WHERE order_no = ${Number(orderJob.factoryRef)}
+        SET bill_no = ${invoice.invoiceNumber}, status = ${STATUS_COMPLETED},
+            dispatch_date = ${transactionDate}::date, dispatch_location = ${dispatchLocation}
+        WHERE order_no = ${orderNo}
       `;
+      // Billed quantities are the truth (partial delivery edits what was ordered).
+      await ftx.$executeRaw`DELETE FROM tbl_order_details WHERE order_no = ${orderNo} AND entry_source = ${ENTRY_SOURCE_APP}`;
+      await insertOrderDetails(ftx, orderNo, lines);
+    } else {
+      // Bill without a mirrored order (e.g. pre-integration order): write the
+      // completed order directly so the stock still moves.
+      const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
+        INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, bill_no, dispatch_location, dispatch_date, status, created_at, desp_type, ledger_folio, location_id, entry_source)
+        VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${appTag}, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+        RETURNING order_no
+      `;
+      await insertOrderDetails(ftx, header.order_no, lines);
     }
 
     return String(entry.id);
@@ -299,4 +337,220 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
     RETURNING id
   `;
   return String(entry.id);
+}
+
+/* ------------------------------------------------------------------ */
+/* VEHICLE_LOAD → transfer order (app-side cart loading)                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One job per stock movement row written by "Load stock" in the app.
+ * Positive boxes = Factory → cart (party_name = cart). Negative = cart →
+ * Factory (dispatch_location = cart). Either way the factory's stock reports
+ * see the same movement its own Access entry would have produced.
+ */
+async function syncVehicleLoad(stockTransactionId: string, existingRef: string | null) {
+  const movement = await prisma.stockTransaction.findUnique({
+    where: { id: stockTransactionId },
+    include: { product: true }
+  });
+  if (!movement) throw new Error("Stock movement no longer exists in the app database.");
+
+  const vehicleId = movement.referenceId?.replace("delivery-load:", "") ?? "";
+  const cartName = cartNameByVehicleId.get(vehicleId);
+  if (!cartName) return null; // not a delivery cart (nothing to mirror)
+  if (!movement.quantityBoxes) return null;
+
+  const factory = factoryDb();
+  const appTag = `LOAD ${movement.id} (Chills ERP)`;
+
+  const existing = existingRef
+    ? [{ order_no: Number(existingRef) }]
+    : await factory.$queryRaw<{ order_no: number }[]>`SELECT order_no FROM tbl_order_header WHERE ledger_folio = ${appTag} LIMIT 1`;
+  if (existing.length) return String(existing[0].order_no);
+
+  const item = itemNameFor(movement.product.sku, movement.product.invoicePrintName);
+  const boxes = Math.abs(movement.quantityBoxes);
+  const into = movement.quantityBoxes > 0;
+  const transactionDate = factoryDate(movement.transactionDate);
+
+  return factory.$transaction(async (ftx) => {
+    const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
+      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, dispatch_location, dispatch_date, status, created_at, desp_type, ledger_folio, location_id, entry_source)
+      VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date,
+              ${into ? cartName : FACTORY_LOCATION}, ${into ? FACTORY_LOCATION : cartName},
+              ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${appTag}, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+      RETURNING order_no
+    `;
+    await insertOrderDetails(ftx, header.order_no, [{ item, qty: boxes, rate: 0 }]);
+    return String(header.order_no);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Factory → app: cart stock entered in Access / PgAdmin                */
+/* ------------------------------------------------------------------ */
+
+type FactoryCartOrderRow = {
+  order_no: number;
+  party_name: string;
+  dispatch_location: string | null;
+  item: string;
+  qty: number;
+};
+
+/**
+ * Imports factory-entered cart movements into the app's vehicle stock, so a
+ * load done in Access shows up on the delivery phone. Watermarked at setup
+ * (history before the integration is not replayed) and deduplicated per
+ * factory order via the jobs table, so each order applies exactly once.
+ */
+async function pullFactoryCartOrders() {
+  if (!cartVehicles.length) return;
+  const factory = factoryDb();
+
+  const cartNames = cartVehicles.map((vehicle) => vehicle.number.toLowerCase());
+
+  // First run: start from the present — never replay history.
+  let watermark = await prisma.factorySyncJob.findUnique({
+    where: { kind_appId: { kind: PULL_WATERMARK_KIND, appId: "cart-orders" } }
+  });
+  if (!watermark) {
+    const [row] = await factory.$queryRaw<{ max: number | null }[]>`SELECT MAX(order_no) AS max FROM tbl_order_header`;
+    watermark = await prisma.factorySyncJob.create({
+      data: { kind: PULL_WATERMARK_KIND, appId: "cart-orders", status: "SYNCED", factoryRef: String(row?.max ?? 0) }
+    });
+    return;
+  }
+  const floor = Number(watermark.factoryRef ?? 0);
+
+  const rows = await factory.$queryRaw<FactoryCartOrderRow[]>`
+    SELECT h.order_no, h.party_name, h.dispatch_location, d.item, d.qty::float8 AS qty
+    FROM tbl_order_header h
+    JOIN tbl_order_details d ON d.order_no = h.order_no
+    WHERE h.order_no > ${floor}
+      AND h.status = ${STATUS_COMPLETED}
+      AND COALESCE(h.entry_source, 'Factory') <> ${ENTRY_SOURCE_APP}
+      AND (LOWER(TRIM(h.party_name)) = ANY(${cartNames}) OR LOWER(TRIM(COALESCE(h.dispatch_location, ''))) = ANY(${cartNames}))
+    ORDER BY h.order_no
+  `;
+  if (!rows.length) return;
+
+  const byOrder = new Map<number, FactoryCartOrderRow[]>();
+  for (const row of rows) {
+    const list = byOrder.get(row.order_no) ?? [];
+    list.push(row);
+    byOrder.set(row.order_no, list);
+  }
+
+  let applied = false;
+  for (const [orderNo, lines] of byOrder) {
+    // Dedup: one STOCK_PULL job per factory order; the unique index makes a
+    // second worker (or a re-run) skip it.
+    const job = await prisma.factorySyncJob
+      .create({ data: { kind: PULL_KIND, appId: `factory-order-${orderNo}`, status: "PENDING" } })
+      .catch(() => null);
+    if (!job) continue;
+
+    try {
+      // + boxes into the cart named as party, − boxes out of the cart dispatching.
+      const deltaByVehicleSku = new Map<string, number>();
+      for (const line of lines) {
+        const sku = await resolveFactoryItemToSku(line.item);
+        const boxes = Math.round(line.qty);
+        if (!boxes) continue;
+        const intoVehicle = vehicleIdByCartName.get(line.party_name.trim().toLowerCase());
+        const outOfVehicle = vehicleIdByCartName.get((line.dispatch_location ?? "").trim().toLowerCase());
+        if (intoVehicle) {
+          const key = `${intoVehicle}:${sku}`;
+          deltaByVehicleSku.set(key, (deltaByVehicleSku.get(key) ?? 0) + boxes);
+        }
+        if (outOfVehicle) {
+          const key = `${outOfVehicle}:${sku}`;
+          deltaByVehicleSku.set(key, (deltaByVehicleSku.get(key) ?? 0) - boxes);
+        }
+      }
+      await applyCartDeltas(deltaByVehicleSku, orderNo);
+      await prisma.factorySyncJob.update({ where: { id: job.id }, data: { status: "SYNCED", factoryRef: String(orderNo) } });
+      applied = true;
+    } catch (error) {
+      await prisma.factorySyncJob.update({
+        where: { id: job.id },
+        data: { status: "FAILED", attempts: { increment: 1 }, lastError: error instanceof Error ? error.message : String(error) }
+      });
+    }
+  }
+
+  if (applied) invalidateCache("erp:stock", "erp:bootstrap");
+}
+
+async function resolveFactoryItemToSku(item: string) {
+  const direct = skuByFactoryItemName.get(item.trim().toLowerCase());
+  if (direct) return direct;
+  // Access sometimes stores the item CODE (FG015) instead of the name.
+  const factory = factoryDb();
+  const [row] = await factory.$queryRaw<{ item_name: string }[]>`SELECT item_name FROM tbl_itemmaster WHERE item_code = ${item.trim()} LIMIT 1`;
+  const viaCode = row ? skuByFactoryItemName.get(row.item_name.trim().toLowerCase()) : undefined;
+  if (!viaCode) throw new Error(`Factory item "${item}" is not in the app's product master.`);
+  return viaCode;
+}
+
+/** Applies pulled movements to the app's per-vehicle stock snapshot (and the load log the daily report reads). */
+async function applyCartDeltas(deltaByVehicleSku: Map<string, number>, factoryOrderNo: number) {
+  const changes = [...deltaByVehicleSku.entries()].filter(([, boxes]) => boxes !== 0);
+  if (!changes.length) return;
+
+  const user = await prisma.user.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } });
+  if (!user) throw new Error("No app user exists to attribute the stock movement to.");
+
+  const skus = [...new Set(changes.map(([key]) => key.split(":").slice(1).join(":")))];
+  const products = await prisma.product.findMany({ where: { sku: { in: skus } }, select: { id: true, sku: true } });
+  const productBySku = new Map(products.map((product) => [product.sku, product.id]));
+
+  await prisma.$transaction(async (tx) => {
+    for (const [key, delta] of changes) {
+      const [vehicleId, ...skuParts] = key.split(":");
+      const sku = skuParts.join(":");
+      const productId = productBySku.get(sku);
+      if (!productId) throw new Error(`Product ${sku} missing from the app database.`);
+
+      const [snapshot] = await tx.$queryRaw<{ id: string; quantityBoxes: number }[]>`
+        SELECT "id", "quantityBoxes" FROM "stock_transactions"
+        WHERE "referenceType" = 'MANUAL' AND "referenceId" = ${`delivery-stock:${vehicleId}`} AND "productId" = ${productId}
+        ORDER BY "transactionDate" DESC
+        LIMIT 1
+        FOR UPDATE
+      `;
+      const next = Math.max(0, (snapshot?.quantityBoxes ?? 0) + delta);
+      if (snapshot) {
+        await tx.stockTransaction.update({ where: { id: snapshot.id }, data: { quantityBoxes: next, transactionDate: new Date() } });
+      } else {
+        await tx.stockTransaction.create({
+          data: {
+            productId,
+            transactionType: StockTransactionType.ADJUSTMENT,
+            quantityBoxes: next,
+            referenceType: ReferenceType.MANUAL,
+            referenceId: `delivery-stock:${vehicleId}`,
+            createdByUserId: user.id,
+            notes: "Delivery vehicle stock snapshot"
+          }
+        });
+      }
+
+      // The movement itself, so "loaded today" on the daily report includes it.
+      await tx.stockTransaction.create({
+        data: {
+          id: createId("stocktx"),
+          productId,
+          transactionType: delta > 0 ? StockTransactionType.INWARD : StockTransactionType.ADJUSTMENT,
+          quantityBoxes: delta,
+          referenceType: ReferenceType.MANUAL,
+          referenceId: `delivery-load:${vehicleId}`,
+          createdByUserId: user.id,
+          notes: `Loaded at the factory (order ${factoryOrderNo})`
+        }
+      });
+    }
+  });
 }

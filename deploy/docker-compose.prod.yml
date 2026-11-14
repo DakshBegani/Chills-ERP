@@ -48,9 +48,10 @@ services:
       # place. `postgres` is the service name below, resolved on the internal
       # network — not localhost, and not a public address.
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/chills_erp?schema=public
-      # The factory database lives in the same Postgres container, so the same
-      # password opens it — no second secret to manage.
-      FACTORY_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/ChillsAmo_ERP2627?schema=public
+      # The factory database (ChillsAmo_ERP2627) runs in its own container,
+      # `factory-db`, with its own password — set FACTORY_DATABASE_URL in .env.
+      # One-time: `docker network connect deploy_default factory-db` so the
+      # app can resolve the `factory-db` hostname.
       NODE_ENV: production
     # Deliberately NOT `ports:` — Caddy is the only way in.
     expose:
@@ -80,7 +81,6 @@ services:
     environment:
       # Overrides the placeholder baked into the builder stage.
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/chills_erp?schema=public
-      FACTORY_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/ChillsAmo_ERP2627?schema=public
       NODE_ENV: production
     depends_on:
       postgres:
