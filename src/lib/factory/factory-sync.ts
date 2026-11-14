@@ -48,6 +48,10 @@ const ENTRY_SOURCE_APP = "Application";
 const SOURCE_MODULE_APP = "APP";
 const FACTORY_LOCATION = process.env.FACTORY_LOCATION_ID?.trim() || "Factory";
 const STATUS_COMPLETED = "DeliveryAccountsCompleted";
+/** Stock loads are filed as received, not completed; the factory closes them in its own workflow. */
+const STATUS_RECEIVED = "OrderReceived";
+/** Accounts entries from the app are point-of-sale, whatever cart produced them. */
+const ACCOUNTS_LOCATION = "POS";
 const MAX_ATTEMPTS = 10;
 const PULL_WATERMARK_KIND = "PULL_WATERMARK";
 const PULL_KIND = "STOCK_PULL";
@@ -189,15 +193,12 @@ async function syncOrder(orderId: string, existingRef: string | null) {
   });
   if (!order) throw new Error("Order no longer exists in the app database.");
 
+  // ledger_folio is left for the factory's accountants, so the job's own
+  // factoryRef is the only link back — it is written in the same app
+  // transaction as the order, so a retry can never post a second copy.
+  if (existingRef) return existingRef;
+
   const factory = factoryDb();
-  const appTag = `${order.orderNumber} (Chills ERP)`;
-
-  // Idempotent: the app order number is stamped into ledger_folio.
-  const existing = existingRef
-    ? [{ order_no: Number(existingRef) }]
-    : await factory.$queryRaw<{ order_no: number }[]>`SELECT order_no FROM tbl_order_header WHERE ledger_folio = ${appTag} LIMIT 1`;
-  if (existing.length) return String(existing[0].order_no);
-
   const lines = order.items
     .filter((item) => item.orderedQuantityBoxes > 0)
     .map((item) => ({
@@ -208,8 +209,8 @@ async function syncOrder(orderId: string, existingRef: string | null) {
 
   return factory.$transaction(async (ftx) => {
     const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
-      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, status, created_at, desp_type, ledger_folio, location_id, entry_source)
-      VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${factoryDate(order.orderDate)}::date, ${order.party.name}, 'OrderReceived', NOW(), 2, ${appTag}, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, status, created_at, desp_type, location_id, entry_source)
+      VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${factoryDate(order.orderDate)}::date, ${order.party.name}, ${STATUS_RECEIVED}, NOW(), 2, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
       RETURNING order_no
     `;
     await insertOrderDetails(ftx, header.order_no, lines);
@@ -233,7 +234,9 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
   if (!invoice) throw new Error("Invoice no longer exists in the app database.");
 
   const factory = factoryDb();
-  const details = `Bill No: ${invoice.invoiceNumber} (Chills ERP)`;
+  // The bill number alone — the accountants read this column, and the number
+  // already says which cart sold it (CwF-001 = Firoz's first bill).
+  const details = invoice.invoiceNumber;
 
   // Idempotent: one Sales entry per bill number.
   const posted = existingRef
@@ -262,13 +265,13 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
     : null;
 
   const transactionDate = factoryDate(invoice.invoiceDate);
-  const appTag = `BILL ${invoice.invoiceNumber} (Chills ERP)`;
 
   return factory.$transaction(async (ftx) => {
     // 1. Party owes the business: debit party, credit Sales.
+    //    source_module = 'APP' is what marks this as ours, so no entry_source.
     const [entry] = await ftx.$queryRaw<{ id: number }[]>`
-      INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module, entry_source)
-      VALUES (nextval('tbl_masteraccountstable_id_seq'), ${transactionDate}::date, ${invoice.party.name}, 'Sales', ${details}, ${Number(invoice.totalAmount)}, ${FACTORY_LOCATION}, ${SOURCE_MODULE_APP}, ${ENTRY_SOURCE_APP})
+      INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
+      VALUES (nextval('tbl_masteraccountstable_id_seq'), ${transactionDate}::date, ${invoice.party.name}, 'Sales', ${details}, ${Number(invoice.totalAmount)}, ${ACCOUNTS_LOCATION}, ${SOURCE_MODULE_APP})
       RETURNING id
     `;
 
@@ -288,8 +291,8 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
       // Bill without a mirrored order (e.g. pre-integration order): write the
       // completed order directly so the stock still moves.
       const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
-        INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, bill_no, dispatch_location, dispatch_date, status, created_at, desp_type, ledger_folio, location_id, entry_source)
-        VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${appTag}, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+        INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, bill_no, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, entry_source)
+        VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
         RETURNING order_no
       `;
       await insertOrderDetails(ftx, header.order_no, lines);
@@ -318,22 +321,29 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
   });
   if (!payment) throw new Error("Payment no longer exists in the app database.");
 
-  const factory = factoryDb();
-  const reference = payment.referenceNumber ? `, Ref ${payment.referenceNumber}` : "";
-  const bill = payment.invoice?.invoiceNumber ?? "account";
-  const details = `Received against ${bill} (${payment.paymentMode}${reference}) [app:${payment.id}]`;
+  // The job's factoryRef is the record of having posted this payment. It has
+  // to carry the weight here: with details holding only the bill number, a
+  // cash+UPI split puts two rows on the same bill and the text alone can no
+  // longer identify one of them.
+  if (existingRef) return existingRef;
 
-  // Idempotent: the app payment id is stamped into the details text.
-  const posted = existingRef
-    ? [{ id: Number(existingRef) }]
-    : await factory.$queryRaw<{ id: number }[]>`
-        SELECT id FROM tbl_masteraccountstable WHERE details LIKE ${`%[app:${payment.id}]%`} LIMIT 1
-      `;
+  const factory = factoryDb();
+  const details = payment.invoice?.invoiceNumber ?? "On account";
+  const debitAccount = paymentDebitAccount(payment.paymentMode, payment.account);
+
+  // Belt and braces for a job whose ref was lost: same bill, same account and
+  // same amount is already-posted as far as this payment is concerned.
+  const posted = await factory.$queryRaw<{ id: number }[]>`
+    SELECT id FROM tbl_masteraccountstable
+    WHERE details = ${details} AND debit_account = ${debitAccount}
+      AND amount = ${Number(payment.amount)} AND source_module = ${SOURCE_MODULE_APP}
+    LIMIT 1
+  `;
   if (posted.length) return String(posted[0].id);
 
   const [entry] = await factory.$queryRaw<{ id: number }[]>`
-    INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module, entry_source)
-    VALUES (nextval('tbl_masteraccountstable_id_seq'), ${factoryDate(payment.paymentDate)}::date, ${paymentDebitAccount(payment.paymentMode, payment.account)}, ${payment.party.name}, ${details}, ${Number(payment.amount)}, ${FACTORY_LOCATION}, ${SOURCE_MODULE_APP}, ${ENTRY_SOURCE_APP})
+    INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
+    VALUES (nextval('tbl_masteraccountstable_id_seq'), ${factoryDate(payment.paymentDate)}::date, ${debitAccount}, ${payment.party.name}, ${details}, ${Number(payment.amount)}, ${ACCOUNTS_LOCATION}, ${SOURCE_MODULE_APP})
     RETURNING id
   `;
   return String(entry.id);
@@ -361,14 +371,9 @@ async function syncVehicleLoad(stockTransactionId: string, existingRef: string |
   if (!cartName) return null; // not a delivery cart (nothing to mirror)
   if (!movement.quantityBoxes) return null;
 
+  if (existingRef) return existingRef;
+
   const factory = factoryDb();
-  const appTag = `LOAD ${movement.id} (Chills ERP)`;
-
-  const existing = existingRef
-    ? [{ order_no: Number(existingRef) }]
-    : await factory.$queryRaw<{ order_no: number }[]>`SELECT order_no FROM tbl_order_header WHERE ledger_folio = ${appTag} LIMIT 1`;
-  if (existing.length) return String(existing[0].order_no);
-
   const item = itemNameFor(movement.product.sku, movement.product.invoicePrintName);
   const boxes = Math.abs(movement.quantityBoxes);
   const into = movement.quantityBoxes > 0;
@@ -376,10 +381,10 @@ async function syncVehicleLoad(stockTransactionId: string, existingRef: string |
 
   return factory.$transaction(async (ftx) => {
     const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
-      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, dispatch_location, dispatch_date, status, created_at, desp_type, ledger_folio, location_id, entry_source)
+      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, entry_source)
       VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date,
               ${into ? cartName : FACTORY_LOCATION}, ${into ? FACTORY_LOCATION : cartName},
-              ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${appTag}, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+              ${transactionDate}::date, ${STATUS_RECEIVED}, NOW(), 2, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
       RETURNING order_no
     `;
     await insertOrderDetails(ftx, header.order_no, [{ item, qty: boxes, rate: 0 }]);
@@ -424,12 +429,15 @@ async function pullFactoryCartOrders() {
   }
   const floor = Number(watermark.factoryRef ?? 0);
 
+  // Both statuses count: a cart load is filed as OrderReceived (the factory
+  // completes it later in its own workflow), and waiting for Completed meant
+  // stock loaded in Access never reached the phone.
   const rows = await factory.$queryRaw<FactoryCartOrderRow[]>`
     SELECT h.order_no, h.party_name, h.dispatch_location, d.item, d.qty::float8 AS qty
     FROM tbl_order_header h
     JOIN tbl_order_details d ON d.order_no = h.order_no
     WHERE h.order_no > ${floor}
-      AND h.status = ${STATUS_COMPLETED}
+      AND h.status IN (${STATUS_RECEIVED}, ${STATUS_COMPLETED})
       AND COALESCE(h.entry_source, 'Factory') <> ${ENTRY_SOURCE_APP}
       AND (LOWER(TRIM(h.party_name)) = ANY(${cartNames}) OR LOWER(TRIM(COALESCE(h.dispatch_location, ''))) = ANY(${cartNames}))
     ORDER BY h.order_no
@@ -445,12 +453,17 @@ async function pullFactoryCartOrders() {
 
   let applied = false;
   for (const [orderNo, lines] of byOrder) {
-    // Dedup: one STOCK_PULL job per factory order; the unique index makes a
-    // second worker (or a re-run) skip it.
-    const job = await prisma.factorySyncJob
-      .create({ data: { kind: PULL_KIND, appId: `factory-order-${orderNo}`, status: "PENDING" } })
-      .catch(() => null);
-    if (!job) continue;
+    // Dedup: one STOCK_PULL job per factory order, claimed through the unique
+    // index so a re-run (or a second worker) skips an order already imported.
+    // createMany+skipDuplicates rather than create+catch, so losing the race
+    // is silent instead of logging a constraint violation as an error.
+    const appId = `factory-order-${orderNo}`;
+    const claimed = await prisma.factorySyncJob.createMany({
+      data: [{ kind: PULL_KIND, appId, status: "PENDING" }],
+      skipDuplicates: true
+    });
+    if (!claimed.count) continue;
+    const job = await prisma.factorySyncJob.findUniqueOrThrow({ where: { kind_appId: { kind: PULL_KIND, appId } } });
 
     try {
       // + boxes into the cart named as party, − boxes out of the cart dispatching.

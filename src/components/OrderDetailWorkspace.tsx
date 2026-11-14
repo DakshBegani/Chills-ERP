@@ -104,7 +104,7 @@ export function OrderDetailWorkspace({ id }: OrderDetailWorkspaceProps) {
     setIsPaymentOpen(true);
   }
 
-  async function deliver(payment: PaymentChoice | null) {
+  async function deliver(payments: PaymentChoice[] | null) {
     if (!order || isSaving) return;
     const items = order.items.map((item) => ({ sku: item.sku, boxes: delivered[item.sku] ?? 0 })).filter((item) => item.boxes > 0);
     if (!items.length) {
@@ -119,10 +119,11 @@ export function OrderDetailWorkspace({ id }: OrderDetailWorkspaceProps) {
     setIsSaving(true);
     setMessage("");
     try {
-      const result = await createSale({ orderId: order.id, items, vehicleId: order.assignedVehicleId ?? activeDeliveryVehicleId, vehicleNumber: order.assignedVehicleNumber, payment: payment ?? undefined });
+      const receivedNow = payments?.reduce((total, payment) => total + payment.amount, 0) ?? 0;
+      const result = await createSale({ orderId: order.id, items, vehicleId: order.assignedVehicleId ?? activeDeliveryVehicleId, vehicleNumber: order.assignedVehicleNumber, payments: payments ?? undefined });
       confirm(
         "Order delivered",
-        result.invoice ? `Invoice ${result.invoice.invoiceNumber}${payment?.amount ? ` · ${money(payment.amount)} received` : ""}` : undefined,
+        result.invoice ? `Invoice ${result.invoice.invoiceNumber}${receivedNow ? ` · ${money(receivedNow)} received` : ""}` : undefined,
         result.invoice ? { label: "View / share invoice", href: `/invoices/${result.invoice.id}` } : undefined
       );
       router.replace("/" as Route);

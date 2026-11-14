@@ -184,7 +184,11 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   const [search, setSearch] = useState("");
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [scannerMessage, setScannerMessage] = useState("");
-  const scannerId = `counter-scanner-${useId().replaceAll(":", "")}`;
+  // Bumped on every open so each scan gets a brand-new container element; a
+  // reused one can keep a dead <video> from the previous scan and render black.
+  const [scannerSession, setScannerSession] = useState(0);
+  const scannerBaseId = `counter-scanner-${useId().replaceAll(":", "")}`;
+  const scannerId = `${scannerBaseId}-${scannerSession}`;
   const partyOptions = useMemo(() => rankedPartyOptions(parties, search, 30), [parties, search]);
   const currentParty = parties.find((party) => party.partyNumber === draft.partyNumber);
   const itemCount = Object.values(draft.quantities).filter((value) => value > 0).length;
@@ -200,15 +204,19 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   partiesRef.current = parties;
 
   /*
-    Camera lifecycle rules, learned the hard way (black screen on the second
-    open): exactly ONE owner may stop the camera. Before, a successful scan
-    stopped the scanner in the decode callback while the effect cleanup stopped
-    it again — the double stop left the Android WebView holding a dead video
-    track, and every scanner after that showed black until the app restarted.
-    Now the decode callback only closes the overlay; the cleanup below does the
-    stop → clear sequence, awaiting start first so a quick open/close can't
-    race it. (`aspectRatio` is also gone: several Android WebViews render a
-    black preview when it is constrained.)
+    Camera lifecycle, third attempt — and the reason the first two failed.
+
+    A successful scan navigates away (choose → router.push), so React unmounts
+    this screen immediately. html5-qrcode's stop() is async and needs its
+    container in the DOM; by the time it ran, the element was gone, it threw
+    part-way through, and it never reached the code that stops the MediaStream
+    tracks. The camera stayed held by the dead page, so the NEXT scanner opened
+    onto a black preview until the whole page was reloaded.
+
+    So the hardware is now released by US, synchronously, from the captured
+    <video> element — before any await, and regardless of what html5-qrcode
+    manages to do afterwards. Stopping tracks that are already stopped is a
+    no-op, so the later stop() call staying in place is harmless.
   */
   useEffect(() => {
     if (!isScannerOpen) return;
@@ -216,8 +224,24 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
     let handled = false;
     let scanner: import("html5-qrcode").Html5Qrcode | null = null;
     let starting: Promise<unknown> | null = null;
+    let video: HTMLVideoElement | null = null;
+
+    /** Hands the camera back to the OS. Safe to call twice. */
+    function releaseCamera() {
+      const stream = (video?.srcObject ?? null) as MediaStream | null;
+      video = null;
+      if (!stream) return;
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // Already stopped.
+        }
+      }
+    }
 
     async function stopScanner() {
+      releaseCamera();
       const active = scanner;
       scanner = null;
       if (!active) return;
@@ -229,7 +253,7 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
       try {
         if (active.isScanning) await active.stop();
       } catch {
-        // Already stopped.
+        // Already stopped, or the container was unmounted first.
       }
       try {
         active.clear();
@@ -260,13 +284,18 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
             } catch {
               // optional
             }
-            // Closing the overlay triggers this effect's cleanup, which stops the camera.
+            // Release the camera here too: this path unmounts the screen, and
+            // the cleanup's captured reference may already be detached.
+            releaseCamera();
             setIsScannerOpen(false);
             choose(match.partyNumber);
           },
           () => undefined
         );
         await starting;
+        // Hold the element itself, not a lookup — after navigation the
+        // container is no longer findable by id.
+        video = document.getElementById(scannerId)?.querySelector("video") ?? null;
         // The overlay closed while the camera was still warming up.
         if (cancelled) await stopScanner();
       } catch {
@@ -277,13 +306,20 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
     void startScanner();
     return () => {
       cancelled = true;
+      releaseCamera();
       void stopScanner();
     };
   }, [choose, isScannerOpen, scannerId]);
 
+  const openScanner = useCallback(() => {
+    setScannerMessage("");
+    setScannerSession((session) => session + 1);
+    setIsScannerOpen(true);
+  }, []);
+
   return (
     <div className="flow-screen">
-      <button type="button" className="scan-hero" onClick={() => { setScannerMessage(""); setIsScannerOpen(true); }}>
+      <button type="button" className="scan-hero" onClick={openScanner}>
         <span className="scan-hero-icon"><Camera size={30} aria-hidden="true" /></span>
         <strong>Scan shop QR</strong>
         <small>Point the camera at the QR sticker in the shop</small>
@@ -348,8 +384,19 @@ function PartyHeader({ mode }: { mode: FlowMode }) {
   const { draft, ready } = useFlowDraft(mode);
   const party = parties.find((item) => item.partyNumber === draft.partyNumber);
 
+  /*
+   * The guard below is only for arriving here without a party at all (deep
+   * link, reload). Once a party HAS been seen, the draft emptying means the
+   * order was just saved and the app is navigating home — bouncing to the
+   * party picker then fights that navigation, which is why finishing an order
+   * used to leave you inside the flow needing two Backs to reach the
+   * dashboard.
+   */
+  const hasHadParty = useRef(false);
+  if (draft.partyNumber) hasHadParty.current = true;
+
   useEffect(() => {
-    if (ready && !draft.partyNumber) router.replace(paths[mode].party as Route);
+    if (ready && !draft.partyNumber && !hasHadParty.current) router.replace(paths[mode].party as Route);
   }, [draft.partyNumber, mode, ready, router]);
 
   return (
@@ -454,10 +501,11 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
     }
   }
 
-  async function generateInvoice(payment: PaymentChoice | null) {
+  async function generateInvoice(payments: PaymentChoice[] | null) {
     if (!party || !vehicle || !items.length || busy) return;
     setBusy(true);
     setMessage("");
+    const receivedNow = payments?.reduce((total, payment) => total + payment.amount, 0) ?? 0;
     try {
       const result = await createSale({
         newOrder: {
@@ -471,7 +519,7 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
         items: items.map((item) => ({ sku: item.sku, boxes: item.boxes })),
         vehicleId: vehicle.id,
         vehicleNumber: vehicle.number,
-        payment: payment ?? undefined
+        payments: payments ?? undefined
       });
       if (isFieldStaff) {
         await recordOrderVisit(party, {
@@ -485,7 +533,7 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
       clearFlowDraft(mode);
       confirm(
         "Invoice generated",
-        payment?.amount ? `${result.invoice?.invoiceNumber ?? ""} · ${money(payment.amount)} received` : result.invoice?.invoiceNumber,
+        receivedNow ? `${result.invoice?.invoiceNumber ?? ""} · ${money(receivedNow)} received` : result.invoice?.invoiceNumber,
         result.invoice ? { label: "View / share invoice", href: `/invoices/${result.invoice.id}` } : undefined
       );
       router.replace("/" as Route);

@@ -8,16 +8,28 @@ import { PaymentMode } from "@/lib/local-erp";
 
 export type PaymentChoice = { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string; paymentId: string };
 
-type Choice = "Cash" | "UPI" | "Cheque" | "Credit";
+/**
+ * How the shop settled the bill:
+ *   Cash      — all of it in notes
+ *   UPI       — all of it to one UPI account
+ *   Cash+UPI  — part cash, part UPI (e.g. ₹1000 cash, ₹500 UPI)
+ *   Cheque    — one cheque
+ *   Pay later — nothing now, whole bill stays as balance
+ */
+type Choice = "Cash" | "UPI" | "Cash+UPI" | "Cheque" | "Credit";
+
+const choices: Choice[] = ["Cash", "UPI", "Cash+UPI", "Cheque", "Credit"];
+const choiceLabel = (choice: Choice) => (choice === "Credit" ? "Pay later" : choice);
 
 function money(value: number) {
   return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
 
-/**
- * Asked right before an invoice is generated: how did the shop pay, and how much?
- * "Credit" = nothing paid now (the whole bill stays as balance).
- */
+function amountOf(value: string) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
 export function PaymentSheet({
   total,
   partyName,
@@ -30,33 +42,58 @@ export function PaymentSheet({
   partyName: string;
   busy: boolean;
   confirmLabel: string;
-  onConfirm: (payment: PaymentChoice | null) => void;
+  /** One entry per tender; null means nothing was paid now. */
+  onConfirm: (payments: PaymentChoice[] | null) => void;
   onClose: () => void;
 }) {
   const [choice, setChoice] = useState<Choice>("Cash");
   const [account, setAccount] = useState<string>(upiAccounts[0]);
+  // Single-tender amount (Cash / UPI / Cheque), pre-filled with the full bill.
   const [amount, setAmount] = useState(String(total));
+  // Split amounts. Cash is typed and UPI takes the rest, because that is how
+  // it happens at the counter: the shop hands over notes, the balance is paid
+  // on the phone.
+  const [cashPart, setCashPart] = useState("");
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
-  // One id per sheet so a double tap / retry never records the payment twice.
-  const [paymentId] = useState(() => createId("payment"));
+  // One id per tender per sheet, so a double tap / retry cannot pay twice.
+  const [paymentIds] = useState(() => [createId("payment"), createId("payment")]);
 
-  const paid = choice === "Credit" ? 0 : Number(amount) || 0;
+  const isSplit = choice === "Cash+UPI";
+  const splitCash = Math.min(amountOf(cashPart), total);
+  const splitUpi = Math.round((total - splitCash) * 100) / 100;
+  const paid = choice === "Credit" ? 0 : isSplit ? Math.round((splitCash + splitUpi) * 100) / 100 : amountOf(amount);
   const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
 
   function submit() {
     if (choice === "Credit") return onConfirm(null);
-    if (!Number.isFinite(paid) || paid <= 0) return setError("Enter the amount received, or choose Credit.");
+
+    if (isSplit) {
+      if (splitCash <= 0) return setError("Enter how much came in cash, or choose UPI only.");
+      if (splitCash >= total) return setError("Cash covers the whole bill — choose Cash instead.");
+      setError("");
+      return onConfirm([
+        { mode: "Cash", amount: splitCash, paymentId: paymentIds[0] },
+        { mode: "UPI", amount: splitUpi, account, referenceNumber: reference.trim() || undefined, paymentId: paymentIds[1] }
+      ]);
+    }
+
+    if (paid <= 0) return setError("Enter the amount received, or choose Pay later.");
     if (paid > total) return setError(`Amount cannot be more than the bill (${money(total)}).`);
     setError("");
-    onConfirm({
-      mode: choice,
-      amount: paid,
-      account: choice === "UPI" ? account : undefined,
-      referenceNumber: choice === "Cheque" || choice === "UPI" ? reference.trim() || undefined : undefined,
-      paymentId
-    });
+    onConfirm([
+      {
+        mode: choice,
+        amount: paid,
+        account: choice === "UPI" ? account : undefined,
+        referenceNumber: choice === "Cheque" || choice === "UPI" ? reference.trim() || undefined : undefined,
+        paymentId: paymentIds[0]
+      }
+    ]);
   }
+
+  const showAccount = choice === "UPI" || isSplit;
+  const showReference = choice === "Cheque" || choice === "UPI" || isSplit;
 
   return (
     <Overlay>
@@ -73,7 +110,7 @@ export function PaymentSheet({
         <div className="payment-sheet-body">
           <p className="payment-question">How did the shop pay?</p>
           <div className="payment-modes" role="radiogroup" aria-label="Payment mode">
-            {(["Cash", "UPI", "Cheque", "Credit"] as Choice[]).map((item) => (
+            {choices.map((item) => (
               <button
                 key={item}
                 type="button"
@@ -83,15 +120,15 @@ export function PaymentSheet({
                 onClick={() => {
                   setChoice(item);
                   setError("");
-                  if (item !== "Credit" && !Number(amount)) setAmount(String(total));
+                  if (item !== "Credit" && !amountOf(amount)) setAmount(String(total));
                 }}
               >
-                {item === "Credit" ? "Pay later" : item}
+                {choiceLabel(item)}
               </button>
             ))}
           </div>
 
-          {choice === "UPI" ? (
+          {showAccount ? (
             <>
               <p className="payment-question">Paid to which UPI?</p>
               <div className="payment-modes accounts" role="radiogroup" aria-label="UPI account">
@@ -104,13 +141,29 @@ export function PaymentSheet({
             </>
           ) : null}
 
-          {choice !== "Credit" ? (
+          {isSplit ? (
+            <>
+              <div className="payment-row">
+                <label className="field">
+                  <span>Cash received (₹)</span>
+                  <input value={cashPart} onChange={(event) => setCashPart(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" autoFocus />
+                </label>
+                <label className="field">
+                  <span>UPI reference (UTR)</span>
+                  <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Last digits of UTR" />
+                </label>
+              </div>
+              <div className="payment-split-note" role="status">
+                Cash <b>{money(splitCash)}</b> + UPI <b>{money(splitUpi)}</b> to <b>{account}</b>
+              </div>
+            </>
+          ) : choice !== "Credit" ? (
             <div className="payment-row">
               <label className="field">
                 <span>Amount received (₹)</span>
                 <input value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" />
               </label>
-              {choice === "Cheque" || choice === "UPI" ? (
+              {showReference ? (
                 <label className="field">
                   <span>{choice === "Cheque" ? "Cheque no." : "UPI reference (UTR)"}</span>
                   <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder={choice === "Cheque" ? "Optional" : "Last digits of UTR"} />

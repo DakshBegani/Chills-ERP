@@ -16,6 +16,8 @@ type DsrBillRow = {
   partyName: string;
   billAmount: number;
   receivedAmount: number;
+  cashAmount: number;
+  upiAmount: number;
   paymentModes: string | null;
   upiReference: string | null;
 };
@@ -28,6 +30,8 @@ type Dsr = {
   invoiceCount: number;
   soldAmount: number;
   collectedAmount: number;
+  cashCollected: number;
+  upiCollected: number;
   bills: DsrBillRow[];
   products: DsrProductRow[];
   totals: { loaded: number; sold: number; inVehicle: number };
@@ -170,7 +174,8 @@ export function DailyOperationsReportWorkspace() {
           <>
             <article><span>Invoices</span><strong>{isDsrLoading ? "…" : dsr?.invoiceCount ?? 0}</strong></article>
             <article><span>Sales</span><strong>{isDsrLoading ? "…" : money(dsr?.soldAmount ?? 0)}</strong></article>
-            <article><span>Cash collected</span><strong>{isDsrLoading ? "…" : money(dsr?.collectedAmount ?? 0)}</strong></article>
+            <article><span>Cash collected</span><strong>{isDsrLoading ? "…" : money(dsr?.cashCollected ?? 0)}</strong></article>
+            <article><span>UPI received</span><strong>{isDsrLoading ? "…" : money(dsr?.upiCollected ?? 0)}</strong></article>
             <article><span>Boxes left</span><strong>{isDsrLoading ? "…" : dsr?.totals.inVehicle ?? 0}</strong></article>
           </>
         ) : null}
@@ -191,7 +196,7 @@ export function DailyOperationsReportWorkspace() {
           ) : dsr?.bills.length ? (
             <table className="dsr-table dsr-bills-table">
               <thead>
-                <tr><th>Order</th><th>Party</th><th>Bill ₹</th><th>Received ₹</th><th>UPI ref</th></tr>
+                <tr><th>Order</th><th>Party</th><th>Bill ₹</th><th>Cash ₹</th><th>UPI ₹</th><th>UPI ref</th></tr>
               </thead>
               <tbody>
                 {dsr.bills.map((bill) => (
@@ -199,7 +204,8 @@ export function DailyOperationsReportWorkspace() {
                     <td>{bill.orderNumber ?? "—"}<small>{bill.invoiceNumber}</small></td>
                     <td>{bill.partyName}</td>
                     <td>{money(bill.billAmount)}</td>
-                    <td>{money(bill.receivedAmount)}{bill.paymentModes ? <small>{bill.paymentModes}</small> : null}</td>
+                    <td>{bill.cashAmount ? money(bill.cashAmount) : "—"}</td>
+                    <td>{bill.upiAmount ? money(bill.upiAmount) : "—"}</td>
                     <td>{bill.upiReference ?? "—"}</td>
                   </tr>
                 ))}
@@ -208,7 +214,8 @@ export function DailyOperationsReportWorkspace() {
                 <tr>
                   <td colSpan={2}><strong>Total</strong></td>
                   <td><strong>{money(dsr.bills.reduce((total, bill) => total + bill.billAmount, 0))}</strong></td>
-                  <td><strong>{money(dsr.bills.reduce((total, bill) => total + bill.receivedAmount, 0))}</strong></td>
+                  <td><strong>{money(dsr.cashCollected)}</strong></td>
+                  <td><strong>{money(dsr.upiCollected)}</strong></td>
                   <td />
                 </tr>
               </tfoot>

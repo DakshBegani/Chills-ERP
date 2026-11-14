@@ -17,8 +17,11 @@ import { PrismaClient } from "@prisma/client";
 const statements = [
   `ALTER TABLE tbl_order_header       ADD COLUMN IF NOT EXISTS entry_source varchar(20) NOT NULL DEFAULT 'Factory'`,
   `ALTER TABLE tbl_order_details      ADD COLUMN IF NOT EXISTS entry_source varchar(20) NOT NULL DEFAULT 'Factory'`,
-  `ALTER TABLE tbl_masteraccountstable ADD COLUMN IF NOT EXISTS entry_source varchar(20) NOT NULL DEFAULT 'Factory'`,
-  `ALTER TABLE tbl_itemstockledger    ADD COLUMN IF NOT EXISTS entry_source varchar(20) NOT NULL DEFAULT 'Factory'`,
+  // Accounts entries identify themselves by source_module = 'APP', so a second
+  // flag there was redundant — and worse, misleading, because app rows would
+  // have carried the column's 'Factory' default. Dropping a column this script
+  // added itself; no original factory data lives in it.
+  `ALTER TABLE tbl_masteraccountstable DROP COLUMN IF EXISTS entry_source`,
   `INSERT INTO tbl_source_modules (module_code, module_name, description, is_active)
    VALUES ('APP', 'Chills ERP App', 'Orders, bills and payments recorded in the Chills ERP mobile application', true)
    ON CONFLICT (module_code) DO NOTHING`

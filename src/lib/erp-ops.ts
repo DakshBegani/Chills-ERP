@@ -45,22 +45,40 @@ export type CreateSaleInput = {
   items: SaleLine[];
   vehicleId: string;
   vehicleNumber?: string;
-  /** Money received when the invoice is handed over. Omit (or amount 0) for credit / pay later. */
+  /**
+   * Money received when the invoice is handed over, one entry per tender —
+   * a shop paying ₹1000 cash and ₹500 by UPI sends two. Omit (or send zero
+   * amounts) for credit / pay later.
+   */
+  payments?: SalePayment[];
+  /** Single-payment form kept so an older app build keeps working. */
   payment?: SalePayment;
 };
 
 export type SalePayment = { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string; paymentId?: string };
 
-function invoicePrefix(vehicleNumber: string, date: Date) {
-  const compact = vehicleNumber.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() || "DELIVERY";
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: APP_TIME_ZONE, day: "2-digit", month: "2-digit" }).formatToParts(date);
-  const day = parts.find((part) => part.type === "day")?.value ?? "00";
-  const month = parts.find((part) => part.type === "month")?.value ?? "00";
-  return `${compact}-${day}${month}-`;
+/** Payments from either request shape, with the empty ones dropped. */
+function salePayments(input: CreateSaleInput): SalePayment[] {
+  const list = input.payments?.length ? input.payments : input.payment ? [input.payment] : [];
+  return list.filter((payment) => (Number(payment.amount) || 0) > 0);
 }
 
-async function allocateInvoiceNumber(tx: Prisma.TransactionClient, vehicleNumber: string, date = new Date()) {
-  const prefix = invoicePrefix(vehicleNumber, date);
+/**
+ * Bill series for a cart: "Cw" + the person's initial, so the number alone says
+ * whose cart sold it — CowFiroz → CwF-001, CowUmesh → CwU-002, CoWDharmendra →
+ * CwD-003. The serial runs continuously per cart (not per day).
+ */
+export function invoiceSeriesCode(vehicleNumber: string) {
+  const name = (vehicleNumber ?? "").trim();
+  // Carts are named CoW<Person> in the factory master; anything else falls back
+  // to its own first letter rather than inventing a series.
+  const person = name.replace(/^cow\s*/i, "") || name;
+  const initial = person.charAt(0).toUpperCase();
+  return initial ? `Cw${initial}` : "Cw";
+}
+
+async function allocateInvoiceNumber(tx: Prisma.TransactionClient, vehicleNumber: string) {
+  const prefix = `${invoiceSeriesCode(vehicleNumber)}-`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${prefix}))`;
   const [row] = await tx.$queryRaw<{ last: number | null }[]>`
     SELECT MAX(NULLIF(regexp_replace(substr("invoiceNumber", ${prefix.length + 1}::int), '\\D', '', 'g'), '')::int) AS last
@@ -258,25 +276,30 @@ export async function createSale(input: CreateSaleInput) {
       }))
     });
 
-    // Payment collected at the counter is saved in the same transaction as the invoice.
-    const paidNow = roundMoney(Math.min(Math.max(0, Number(input.payment?.amount) || 0), totalAmount));
-    if (input.payment && paidNow > 0) {
+    // Money collected at the counter is saved in the same transaction as the
+    // invoice — one row per tender, so a cash + UPI split stays two entries
+    // with their own account and reference.
+    let remaining = totalAmount;
+    for (const tender of salePayments(input)) {
+      const amount = roundMoney(Math.min(Math.max(0, Number(tender.amount) || 0), remaining));
+      if (amount <= 0) continue;
+      remaining = roundMoney(remaining - amount);
       const payment = await tx.payment.create({
         data: {
-          id: input.payment.paymentId || createId("payment"),
+          id: tender.paymentId || createId("payment"),
           partyId: order.partyId,
           invoiceId: invoice.id,
-          amount: paidNow,
-          paymentMode: paymentModeMap[input.payment.mode] ?? PrismaPaymentMode.CASH,
-          account: input.payment.account || null,
-          referenceNumber: input.payment.referenceNumber || null,
+          amount,
+          paymentMode: paymentModeMap[tender.mode] ?? PrismaPaymentMode.CASH,
+          account: tender.account || null,
+          referenceNumber: tender.referenceNumber || null,
           collectedByUserId: userId
         },
         select: { id: true }
       });
-      await syncInvoicePaymentTotals(tx, invoice.id);
       await queueFactorySync(tx, "PAYMENT", payment.id);
     }
+    if (remaining !== totalAmount) await syncInvoicePaymentTotals(tx, invoice.id);
     await queueFactorySync(tx, "INVOICE", invoice.id);
 
     const billedBySku = new Map(invoiceLines.map((line) => [line.product.sku, line.boxes]));
@@ -434,7 +457,7 @@ export async function assignOrderToVehicle(orderId: string, vehicle: { id: strin
 
 type DsrProductRow = { sku: string; productName: string; loaded: number; removed: number; sold: number; soldAmount: number; inVehicle: number };
 
-/** One row per bill of the day: what was billed, what was received, and the UPI reference when paid by UPI. */
+/** One row per bill of the day: billed, received (split cash / UPI), and the UPI reference. */
 export type DsrBillRow = {
   invoiceId: string;
   invoiceNumber: string;
@@ -442,6 +465,8 @@ export type DsrBillRow = {
   partyName: string;
   billAmount: number;
   receivedAmount: number;
+  cashAmount: number;
+  upiAmount: number;
   paymentModes: string | null;
   upiReference: string | null;
 };
@@ -455,6 +480,9 @@ export type DailyStockReport = {
   invoiceCount: number;
   soldAmount: number;
   collectedAmount: number;
+  /** Day's collections split by tender, for counting cash against the phone. */
+  cashCollected: number;
+  upiCollected: number;
   bills: DsrBillRow[];
   products: DsrProductRow[];
   totals: { loaded: number; sold: number; inVehicle: number };
@@ -491,6 +519,8 @@ export async function dailyStockReport(vehicleId: string, kind: "MARKETING" | "D
       invoiceCount: 0,
       soldAmount: 0,
       collectedAmount: 0,
+      cashCollected: 0,
+      upiCollected: 0,
       bills: [],
       products: [],
       totals: { loaded: 0, sold: 0, inVehicle: 0 }
@@ -500,16 +530,19 @@ export async function dailyStockReport(vehicleId: string, kind: "MARKETING" | "D
   // Bill-by-bill cash sheet: each invoice of the day with what was received
   // against it (any date) and the UPI references, so the evening cash count can
   // be verified line by line and printed.
-  const billsQuery = prisma.$queryRaw<{ invoiceId: string; invoiceNumber: string; orderNumber: string | null; partyName: string; billAmount: Prisma.Decimal; receivedAmount: Prisma.Decimal | null; paymentModes: string | null; upiReference: string | null }[]>`
+  const billsQuery = prisma.$queryRaw<{ invoiceId: string; invoiceNumber: string; orderNumber: string | null; partyName: string; billAmount: Prisma.Decimal; receivedAmount: Prisma.Decimal | null; cashAmount: Prisma.Decimal | null; upiAmount: Prisma.Decimal | null; paymentModes: string | null; upiReference: string | null }[]>`
     SELECT i."id" AS "invoiceId", i."invoiceNumber", o."orderNumber", p."name" AS "partyName",
            i."totalAmount" AS "billAmount",
-           pay.received AS "receivedAmount", pay.modes AS "paymentModes", pay.upi_refs AS "upiReference"
+           pay.received AS "receivedAmount", pay.cash AS "cashAmount", pay.upi AS "upiAmount",
+           pay.modes AS "paymentModes", pay.upi_refs AS "upiReference"
     FROM "invoices" i
     JOIN "orders" o ON o."id" = i."orderId"
     JOIN "vehicles" v ON v."id" = o."assignedVehicleId"
     JOIN "parties" p ON p."id" = i."partyId"
     LEFT JOIN LATERAL (
       SELECT SUM(pm."amount") AS received,
+             SUM(pm."amount") FILTER (WHERE pm."paymentMode" = 'CASH') AS cash,
+             SUM(pm."amount") FILTER (WHERE pm."paymentMode" = 'UPI') AS upi,
              string_agg(DISTINCT pm."paymentMode"::text, ', ') AS modes,
              string_agg(pm."referenceNumber", ', ') FILTER (WHERE pm."paymentMode" = 'UPI' AND NULLIF(pm."referenceNumber", '') IS NOT NULL) AS upi_refs
       FROM "payments" pm WHERE pm."invoiceId" = i."id"
@@ -590,6 +623,8 @@ export async function dailyStockReport(vehicleId: string, kind: "MARKETING" | "D
     invoiceCount: Number(totals?.invoiceCount ?? 0),
     soldAmount: Number(totals?.soldAmount ?? 0),
     collectedAmount: Number(totals?.collectedAmount ?? 0),
+    cashCollected: roundMoney(bills.reduce((total, bill) => total + Number(bill.cashAmount ?? 0), 0)),
+    upiCollected: roundMoney(bills.reduce((total, bill) => total + Number(bill.upiAmount ?? 0), 0)),
     bills: bills.map((bill) => ({
       invoiceId: bill.invoiceId,
       invoiceNumber: bill.invoiceNumber,
@@ -597,6 +632,8 @@ export async function dailyStockReport(vehicleId: string, kind: "MARKETING" | "D
       partyName: bill.partyName,
       billAmount: Number(bill.billAmount),
       receivedAmount: Number(bill.receivedAmount ?? 0),
+      cashAmount: Number(bill.cashAmount ?? 0),
+      upiAmount: Number(bill.upiAmount ?? 0),
       paymentModes: bill.paymentModes,
       upiReference: bill.upiReference
     })),

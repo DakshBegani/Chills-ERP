@@ -11,7 +11,8 @@ type SaleInput = {
   items: { sku: string; boxes: number }[];
   vehicleId: string;
   vehicleNumber?: string;
-  payment?: { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string; paymentId?: string };
+  /** One entry per tender, so a cash + UPI split is two payments on one bill. */
+  payments?: { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string; paymentId?: string }[];
 };
 
 type SaleResult = { order: LocalOrder | null; invoice: LocalInvoice | null; stock: DeliveryStockItem[]; alreadyBilled: boolean };
