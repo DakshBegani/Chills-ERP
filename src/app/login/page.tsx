@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { useActiveRole } from "@/components/AppProviders";
 import { copy } from "@/lib/content";
 
@@ -19,6 +20,7 @@ export default function LoginPage() {
   const { login } = useActiveRole();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -59,7 +61,12 @@ export default function LoginPage() {
         </div>
         <div className="field">
           <label>{copy.auth.password}</label>
-          <input value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter password" type="password" disabled={isSubmitting} />
+          <div className="password-field">
+            <input value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter password" type={showPassword ? "text" : "password"} disabled={isSubmitting} />
+            <button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>
+              {showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+            </button>
+          </div>
         </div>
         {message ? <div className="warning">{message}</div> : null}
         <button className="button primary glow" type="submit" disabled={isSubmitting}>

@@ -39,6 +39,7 @@
     "qr:generate": "DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/chills_erp_dev?schema=public\" tsx scripts/generate-party-qr.ts",
     "qr:generate:prod": "tsx scripts/generate-party-qr.ts",
     "factory:setup": "tsx scripts/setup-factory-db.ts",
+    "import:balances": "tsx scripts/import-opening-balances.ts",
     "factory:setup:dev": "FACTORY_DATABASE_URL=\"postgresql://postgres:postgres@127.0.0.1:5433/ChillsAmo_ERP2627?schema=public\" tsx scripts/setup-factory-db.ts"
   },
   "prisma": {

@@ -1,25 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { Banknote, Smartphone } from "lucide-react";
 import { Overlay } from "@/components/Overlay";
 import { upiAccounts } from "@/lib/content";
 import { createId } from "@/lib/id";
-import { PaymentMode } from "@/lib/local-erp";
 
-export type PaymentChoice = { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string; paymentId: string };
-
-/**
- * How the shop settled the bill:
- *   Cash      — all of it in notes
- *   UPI       — all of it to one UPI account
- *   Cash+UPI  — part cash, part UPI (e.g. ₹1000 cash, ₹500 UPI)
- *   Cheque    — one cheque
- *   Pay later — nothing now, whole bill stays as balance
- */
-type Choice = "Cash" | "UPI" | "Cash+UPI" | "Cheque" | "Credit";
-
-const choices: Choice[] = ["Cash", "UPI", "Cash+UPI", "Cheque", "Credit"];
-const choiceLabel = (choice: Choice) => (choice === "Credit" ? "Pay later" : choice);
+export type PaymentChoice = { mode: "Cash" | "UPI"; amount: number; account?: string; referenceNumber?: string; paymentId: string };
 
 function money(value: number) {
   return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -27,9 +14,14 @@ function money(value: number) {
 
 function amountOf(value: string) {
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0;
 }
 
+/**
+ * Asked right before an invoice is generated: how much came in cash, how much
+ * by UPI. Any mix works — all cash, all UPI, a split, or both boxes empty for
+ * pay-later (the whole bill stays as balance).
+ */
 export function PaymentSheet({
   total,
   partyName,
@@ -46,54 +38,29 @@ export function PaymentSheet({
   onConfirm: (payments: PaymentChoice[] | null) => void;
   onClose: () => void;
 }) {
-  const [choice, setChoice] = useState<Choice>("Cash");
+  const [cash, setCash] = useState("");
+  const [upi, setUpi] = useState("");
   const [account, setAccount] = useState<string>(upiAccounts[0]);
-  // Single-tender amount (Cash / UPI / Cheque), pre-filled with the full bill.
-  const [amount, setAmount] = useState(String(total));
-  // Split amounts. Cash is typed and UPI takes the rest, because that is how
-  // it happens at the counter: the shop hands over notes, the balance is paid
-  // on the phone.
-  const [cashPart, setCashPart] = useState("");
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
   // One id per tender per sheet, so a double tap / retry cannot pay twice.
   const [paymentIds] = useState(() => [createId("payment"), createId("payment")]);
 
-  const isSplit = choice === "Cash+UPI";
-  const splitCash = Math.min(amountOf(cashPart), total);
-  const splitUpi = Math.round((total - splitCash) * 100) / 100;
-  const paid = choice === "Credit" ? 0 : isSplit ? Math.round((splitCash + splitUpi) * 100) / 100 : amountOf(amount);
+  const cashAmount = amountOf(cash);
+  const upiAmount = amountOf(upi);
+  const paid = Math.round((cashAmount + upiAmount) * 100) / 100;
   const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+  const overpaid = paid > total;
 
   function submit() {
-    if (choice === "Credit") return onConfirm(null);
-
-    if (isSplit) {
-      if (splitCash <= 0) return setError("Enter how much came in cash, or choose UPI only.");
-      if (splitCash >= total) return setError("Cash covers the whole bill — choose Cash instead.");
-      setError("");
-      return onConfirm([
-        { mode: "Cash", amount: splitCash, paymentId: paymentIds[0] },
-        { mode: "UPI", amount: splitUpi, account, referenceNumber: reference.trim() || undefined, paymentId: paymentIds[1] }
-      ]);
-    }
-
-    if (paid <= 0) return setError("Enter the amount received, or choose Pay later.");
-    if (paid > total) return setError(`Amount cannot be more than the bill (${money(total)}).`);
+    if (overpaid) return setError(`Received ${money(paid)} is more than the bill (${money(total)}).`);
     setError("");
-    onConfirm([
-      {
-        mode: choice,
-        amount: paid,
-        account: choice === "UPI" ? account : undefined,
-        referenceNumber: choice === "Cheque" || choice === "UPI" ? reference.trim() || undefined : undefined,
-        paymentId: paymentIds[0]
-      }
-    ]);
+    if (paid <= 0) return onConfirm(null); // pay later
+    const payments: PaymentChoice[] = [];
+    if (cashAmount > 0) payments.push({ mode: "Cash", amount: cashAmount, paymentId: paymentIds[0] });
+    if (upiAmount > 0) payments.push({ mode: "UPI", amount: upiAmount, account, referenceNumber: reference.trim() || undefined, paymentId: paymentIds[1] });
+    onConfirm(payments);
   }
-
-  const showAccount = choice === "UPI" || isSplit;
-  const showReference = choice === "Cheque" || choice === "UPI" || isSplit;
 
   return (
     <Overlay>
@@ -108,29 +75,38 @@ export function PaymentSheet({
         </header>
 
         <div className="payment-sheet-body">
-          <p className="payment-question">How did the shop pay?</p>
-          <div className="payment-modes" role="radiogroup" aria-label="Payment mode">
-            {choices.map((item) => (
-              <button
-                key={item}
-                type="button"
-                role="radio"
-                aria-checked={choice === item}
-                className={choice === item ? "active" : undefined}
-                onClick={() => {
-                  setChoice(item);
-                  setError("");
-                  if (item !== "Credit" && !amountOf(amount)) setAmount(String(total));
-                }}
-              >
-                {choiceLabel(item)}
-              </button>
-            ))}
+          <p className="payment-question">How did the shop pay? Leave both empty for pay later.</p>
+
+          <div className="payment-tender-row">
+            <span className="payment-tender-label"><Banknote size={18} aria-hidden="true" /> Cash</span>
+            <input
+              value={cash}
+              onChange={(event) => { setCash(event.target.value.replace(/[^\d.]/g, "")); setError(""); }}
+              inputMode="decimal"
+              placeholder="0"
+              aria-label="Cash received"
+            />
+            <button type="button" className="payment-fill-button" onClick={() => { setCash(String(Math.max(0, Math.round((total - upiAmount) * 100) / 100))); setError(""); }}>
+              Rest
+            </button>
           </div>
 
-          {showAccount ? (
+          <div className="payment-tender-row">
+            <span className="payment-tender-label"><Smartphone size={18} aria-hidden="true" /> UPI</span>
+            <input
+              value={upi}
+              onChange={(event) => { setUpi(event.target.value.replace(/[^\d.]/g, "")); setError(""); }}
+              inputMode="decimal"
+              placeholder="0"
+              aria-label="UPI received"
+            />
+            <button type="button" className="payment-fill-button" onClick={() => { setUpi(String(Math.max(0, Math.round((total - cashAmount) * 100) / 100))); setError(""); }}>
+              Rest
+            </button>
+          </div>
+
+          {upiAmount > 0 ? (
             <>
-              <p className="payment-question">Paid to which UPI?</p>
               <div className="payment-modes accounts" role="radiogroup" aria-label="UPI account">
                 {upiAccounts.map((item) => (
                   <button key={item} type="button" role="radio" aria-checked={account === item} className={account === item ? "active" : undefined} onClick={() => setAccount(item)}>
@@ -138,51 +114,24 @@ export function PaymentSheet({
                   </button>
                 ))}
               </div>
-            </>
-          ) : null}
-
-          {isSplit ? (
-            <>
-              <div className="payment-row">
-                <label className="field">
-                  <span>Cash received (₹)</span>
-                  <input value={cashPart} onChange={(event) => setCashPart(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" autoFocus />
-                </label>
-                <label className="field">
-                  <span>UPI reference (UTR)</span>
-                  <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Last digits of UTR" />
-                </label>
-              </div>
-              <div className="payment-split-note" role="status">
-                Cash <b>{money(splitCash)}</b> + UPI <b>{money(splitUpi)}</b> to <b>{account}</b>
-              </div>
-            </>
-          ) : choice !== "Credit" ? (
-            <div className="payment-row">
               <label className="field">
-                <span>Amount received (₹)</span>
-                <input value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" />
+                <span>UPI reference (UTR)</span>
+                <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Last digits of UTR" />
               </label>
-              {showReference ? (
-                <label className="field">
-                  <span>{choice === "Cheque" ? "Cheque no." : "UPI reference (UTR)"}</span>
-                  <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder={choice === "Cheque" ? "Optional" : "Last digits of UTR"} />
-                </label>
-              ) : null}
-            </div>
+            </>
           ) : null}
 
           <div className="payment-summary">
             <span>Paid now <b>{money(paid)}</b></span>
             <span>Balance <b className={balance > 0 ? "text-danger" : undefined}>{money(balance)}</b></span>
           </div>
-          {paid > total ? <p className="order-cart-message" role="alert">Amount is more than the bill ({money(total)}).</p> : null}
+          {overpaid ? <p className="order-cart-message" role="alert">Amount is more than the bill ({money(total)}).</p> : null}
           {error ? <p className="order-cart-message" role="alert">{error}</p> : null}
         </div>
 
         <footer>
-          <button className="button primary" type="button" onClick={submit} disabled={busy || paid > total}>
-            {busy ? "Saving…" : confirmLabel}
+          <button className="button primary" type="button" onClick={submit} disabled={busy || overpaid}>
+            {busy ? "Saving…" : paid <= 0 ? `${confirmLabel} · Pay later` : confirmLabel}
           </button>
         </footer>
       </section>
