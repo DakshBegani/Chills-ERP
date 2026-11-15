@@ -142,7 +142,7 @@ export function InvoiceViewWorkspace({ id }: { id: string }) {
       const saved = await recordPayment({ invoiceId: invoice.id, amount: parsed, mode, referenceNumber, account: mode === "UPI" ? account : undefined });
       if (!localInvoice) setFetched(saved);
       setReferenceNumber("");
-      confirm("Payment recorded", `₹${Math.min(parsed, due).toLocaleString("en-IN")} · ${mode}${mode === "UPI" ? ` (${account})` : ""}`);
+      confirm("Payment recorded", `₹${parsed.toLocaleString("en-IN")} · ${mode}${mode === "UPI" ? ` (${account})` : ""}`);
       router.replace("/" as Route);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not record the payment.");

@@ -7,8 +7,8 @@ export const company = {
 };
 
 /** Accounts that can receive UPI payments. Rename here when the real accounts are known. */
-/** The two UPI accounts money can be collected into, named after their holders. */
-export const upiAccounts = ["Vaishali", "Mahavir"] as const;
+/** The UPI accounts money can be collected into, named after their holders. */
+export const upiAccounts = ["Vaishali", "Mahavir", "CBI"] as const;
 
 export const copy = {
   app: {

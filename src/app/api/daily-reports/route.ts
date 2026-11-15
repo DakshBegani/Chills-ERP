@@ -194,6 +194,46 @@ export async function POST(request: NextRequest) {
 }
 
 /**
+ * Field staff reopen a closed day (closed too early, or the 04:30 sweep shut
+ * it). Clears the closing reading so the day is OPEN again and a fresh closing
+ * can be submitted. Refused once Back Office has verified the closing — that
+ * day is settled; corrections go through them.
+ * Body: { date? }
+ */
+export async function PUT(request: NextRequest) {
+  try {
+    const session = await requireRole(request, "MARKETING", "DELIVERY");
+    const body = (await request.json().catch(() => ({}))) as { date?: string };
+    const date = reportDate(body.date);
+
+    const existing = await prisma.dailyVehicleReport.findUnique({
+      where: { reportDate_username: { reportDate: date, username: session.username } },
+      omit: { openingImageData: true, closingImageData: true }
+    });
+    if (!existing) return fail(404, "No day was started on this date.");
+    if (existing.closingOdometer == null && !existing.autoClosedAt) return fail(400, "This day is already open.");
+    if (existing.closingStatus === "VERIFIED") return fail(409, "Back Office has already verified this day's closing. Ask them to reopen it.");
+
+    const saved = await prisma.dailyVehicleReport.update({
+      where: { id: existing.id },
+      data: {
+        closingOdometer: null,
+        closingImageData: null,
+        closingStatus: "NOT_SUBMITTED",
+        closingNote: null,
+        closingVerifiedByUsername: null,
+        closingVerifiedAt: null,
+        autoClosedAt: null,
+        status: overallStatus(existing.openingStatus, "NOT_SUBMITTED")
+      }
+    });
+    return jsonData(serialize(saved));
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+/**
  * Back Office verifies (or sends back) the opening or the closing reading.
  * Body: { id, stage, action, note }. The verifier is the signed-in user.
  */

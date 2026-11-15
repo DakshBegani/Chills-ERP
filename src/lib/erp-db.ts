@@ -565,18 +565,31 @@ export async function adjustVehicleStock(tx: Prisma.TransactionClient, vehicleId
   }
 }
 
-/** Party balance excluding the invoice being created: opening balance + unpaid invoice balances. */
+/**
+ * What the party owes before the invoice being created:
+ * factory opening balance + every bill ever made − every rupee ever received.
+ * Payments count whether or not they are tied to a bill, and an overpayment
+ * (paying off old balance, paying ahead) simply pushes this negative.
+ */
 export async function partyOutstanding(tx: Prisma.TransactionClient, partyId: string, openingBalance: Prisma.Decimal | number) {
-  const aggregate = await tx.invoice.aggregate({ where: { partyId }, _sum: { balanceAmount: true } });
-  return Math.round((toNumber(openingBalance) + toNumber(aggregate._sum.balanceAmount)) * 100) / 100;
+  const [row] = await tx.$queryRaw<{ billed: Prisma.Decimal | null; received: Prisma.Decimal | null }[]>`
+    SELECT (SELECT COALESCE(SUM("totalAmount"), 0) FROM "invoices" WHERE "partyId" = ${partyId}) AS billed,
+           (SELECT COALESCE(SUM("amount"), 0) FROM "payments" WHERE "partyId" = ${partyId}) AS received
+  `;
+  return Math.round((toNumber(openingBalance) + toNumber(row?.billed) - toNumber(row?.received)) * 100) / 100;
 }
 
-/** Recomputes paid/balance/status from the payments table so they can never drift. */
+/**
+ * Recomputes paid/balance/status from the payments table so they can never
+ * drift. Deliberately unclamped: paid can exceed the bill (old balance or
+ * advance), in which case the bill's balance goes negative and the extra
+ * reduces the party's running balance.
+ */
 export async function syncInvoicePaymentTotals(tx: Prisma.TransactionClient, invoiceId: string) {
   await tx.$executeRaw`
     UPDATE "invoices" AS i
-    SET "paidAmount" = LEAST(i."totalAmount", p.paid),
-        "balanceAmount" = GREATEST(0, i."totalAmount" - p.paid),
+    SET "paidAmount" = p.paid,
+        "balanceAmount" = i."totalAmount" - p.paid,
         "paymentStatus" = (CASE WHEN p.paid <= 0 THEN 'UNPAID' WHEN p.paid >= i."totalAmount" THEN 'PAID' ELSE 'PARTIALLY_PAID' END)::"InvoicePaymentStatus",
         "updatedAt" = NOW()
     FROM (SELECT COALESCE(SUM("amount"), 0) AS paid FROM "payments" WHERE "invoiceId" = ${invoiceId}) AS p

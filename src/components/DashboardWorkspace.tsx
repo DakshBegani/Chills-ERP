@@ -24,6 +24,8 @@ export function DashboardWorkspace() {
   const show = (value: string | number) => (isLoaded ? value : "—");
   const firstName = session?.displayName ?? "";
   const [readingsToVerify, setReadingsToVerify] = useState<number | null>(null);
+  const [isReopening, setIsReopening] = useState(false);
+  const [reopenMessage, setReopenMessage] = useState("");
   const isReviewer = role === "BACK_OFFICE" || role === "ADMIN";
   const isFieldProfile = role === "MARKETING" || role === "DELIVERY";
   // Field staff work a day that has to be started and closed; everyone else does not.
@@ -147,27 +149,64 @@ export function DashboardWorkspace() {
       ) : null}
 
       {isFieldProfile && day.dayState === "OPEN" ? (
-        <Link className="day-hero is-open" href={"/counter" as Route}>
-          <span className="day-hero-icon"><Store size={28} aria-hidden="true" /></span>
-          <div>
-            <strong>Enter counter</strong>
-            <small>
-              {day.summary.visited
-                ? `${day.summary.visited} done · ${day.summary.withOrder} with an order`
-                : "Scan or search the counter you are standing at"}
-            </small>
-          </div>
-        </Link>
+        <>
+          <Link className="day-hero is-open" href={"/counter" as Route}>
+            <span className="day-hero-icon"><Store size={28} aria-hidden="true" /></span>
+            <div>
+              <strong>Enter counter</strong>
+              <small>
+                {day.summary.visited
+                  ? `${day.summary.visited} done · ${day.summary.withOrder} with an order`
+                  : "Scan or search the counter you are standing at"}
+              </small>
+            </div>
+          </Link>
+          {day.report ? (
+            <p className="day-status-line" role="status">
+              Day started at {new Date(day.report.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}
+            </p>
+          ) : null}
+        </>
       ) : null}
 
       {isFieldProfile && day.dayState === "CLOSED" ? (
-        <Link className="day-hero is-closed" href={"/daily-report" as Route}>
-          <span className="day-hero-icon"><Sunset size={28} aria-hidden="true" /></span>
-          <div>
-            <strong>Day closed</strong>
-            <small>{day.summary.visited} counters · {day.summary.withOrder} orders · see your day report</small>
-          </div>
-        </Link>
+        <>
+          <Link className="day-hero is-closed" href={"/daily-report" as Route}>
+            <span className="day-hero-icon"><Sunset size={28} aria-hidden="true" /></span>
+            <div>
+              <strong>Day closed</strong>
+              <small>{day.summary.visited} counters · {day.summary.withOrder} orders · see your day report</small>
+            </div>
+          </Link>
+          <p className="day-status-line">
+            Closed by mistake?{" "}
+            <button
+              type="button"
+              className="text-button"
+              disabled={isReopening}
+              onClick={() => {
+                setIsReopening(true);
+                setReopenMessage("");
+                fetch("/api/daily-reports", {
+                  method: "PUT",
+                  credentials: "same-origin",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ date: localDateKey() })
+                })
+                  .then(async (response) => {
+                    const payload = (await response.json().catch(() => ({}))) as { message?: string };
+                    if (!response.ok) throw new Error(payload.message ?? "Could not reopen the day.");
+                    await day.reload();
+                  })
+                  .catch((error: Error) => setReopenMessage(error.message))
+                  .finally(() => setIsReopening(false));
+              }}
+            >
+              {isReopening ? "Reopening…" : "Reopen the day"}
+            </button>
+          </p>
+          {reopenMessage ? <div className="detail-toast" role="alert">{reopenMessage}</div> : null}
+        </>
       ) : null}
 
       <section className={`dashboard-actions actions-${actions.length}`} aria-label="Quick actions">

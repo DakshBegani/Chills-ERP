@@ -300,7 +300,8 @@ export function outstandingForParty(invoices: LocalInvoice[], partyNumber?: stri
 export function normalizeInvoice(invoice: LocalInvoice): LocalInvoice {
   const payments = invoice.payments ?? [];
   const paidAmount = roundMoney(invoice.paidAmount ?? payments.reduce((total, payment) => total + payment.amount, 0));
-  const balanceDue = roundMoney(Math.max(0, invoice.totalAmount - paidAmount));
+  // Can be negative: paying more than the bill settles old balance / pays ahead.
+  const balanceDue = roundMoney(invoice.totalAmount - paidAmount);
 
   return {
     ...invoice,
@@ -315,8 +316,7 @@ export function normalizeInvoice(invoice: LocalInvoice): LocalInvoice {
 
 export function applyPaymentToInvoice(invoice: LocalInvoice, payment: Omit<LocalPayment, "id" | "date"> & { id?: string; date?: string }) {
   const normalized = normalizeInvoice(invoice);
-  const availableDue = invoiceDueAmount(normalized);
-  const amount = roundMoney(Math.min(Math.max(0, payment.amount), availableDue));
+  const amount = roundMoney(Math.max(0, payment.amount));
   if (amount <= 0) return normalized;
 
   const nextPayment: LocalPayment = {
@@ -330,7 +330,7 @@ export function applyPaymentToInvoice(invoice: LocalInvoice, payment: Omit<Local
   };
   const payments = [...normalized.payments, nextPayment];
   const paidAmount = roundMoney(payments.reduce((total, item) => total + item.amount, 0));
-  const balanceDue = roundMoney(Math.max(0, normalized.totalAmount - paidAmount));
+  const balanceDue = roundMoney(normalized.totalAmount - paidAmount);
 
   return {
     ...normalized,

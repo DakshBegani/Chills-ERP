@@ -222,14 +222,28 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
     if (!isScannerOpen) return;
     let cancelled = false;
     let handled = false;
+    let retried = false;
     let scanner: import("html5-qrcode").Html5Qrcode | null = null;
     let starting: Promise<unknown> | null = null;
     let video: HTMLVideoElement | null = null;
 
-    /** Hands the camera back to the OS. Safe to call twice. */
+    /**
+     * Hands the camera back to the OS. Safe to call twice. Pausing and
+     * detaching srcObject matters on Android WebViews: a stopped track whose
+     * stream is still attached to a <video> can keep the hardware "busy", and
+     * the next getUserMedia then returns a stream that never produces frames
+     * — the black preview.
+     */
     function releaseCamera() {
-      const stream = (video?.srcObject ?? null) as MediaStream | null;
+      const element = video;
       video = null;
+      const stream = (element?.srcObject ?? null) as MediaStream | null;
+      try {
+        element?.pause();
+      } catch {
+        // Fine, we only care about the tracks.
+      }
+      if (element) element.srcObject = null;
       if (!stream) return;
       for (const track of stream.getTracks()) {
         try {
@@ -260,6 +274,17 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
       } catch {
         // The container is already gone from the DOM.
       }
+    }
+
+    /** True once the preview is actually drawing frames. */
+    async function waitForFrames(element: HTMLVideoElement, timeoutMs: number) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (cancelled || handled) return true;
+        if (element.videoWidth > 0 && element.readyState >= 2) return true;
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+      return false;
     }
 
     async function startScanner() {
@@ -297,7 +322,28 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
         // container is no longer findable by id.
         video = document.getElementById(scannerId)?.querySelector("video") ?? null;
         // The overlay closed while the camera was still warming up.
-        if (cancelled) await stopScanner();
+        if (cancelled) {
+          await stopScanner();
+          return;
+        }
+        /*
+          The self-heal for the "second scan is black" phones: start() resolving
+          does NOT mean frames are flowing — when the previous scan's teardown
+          lost a race with navigation, the WebView hands out a stream that
+          stays black. So verify pixels actually arrive, and if they don't,
+          tear the camera down completely and start over once. By the second
+          attempt the old stream has been reclaimed and the preview lights up.
+        */
+        if (video && !(await waitForFrames(video, 1600))) {
+          await stopScanner();
+          if (cancelled || handled) return;
+          if (!retried) {
+            retried = true;
+            void startScanner();
+          } else {
+            setScannerMessage("Camera did not start. Close this and tap Scan again.");
+          }
+        }
       } catch {
         if (!cancelled) setScannerMessage("Camera could not start. Allow camera access in phone settings, or search the shop below.");
       }

@@ -278,12 +278,13 @@ export async function createSale(input: CreateSaleInput) {
 
     // Money collected at the counter is saved in the same transaction as the
     // invoice — one row per tender, so a cash + UPI split stays two entries
-    // with their own account and reference.
-    let remaining = totalAmount;
+    // with their own account and reference. Amounts are NOT capped at the
+    // bill: paying extra settles old balance or pays ahead.
+    let receivedNow = 0;
     for (const tender of salePayments(input)) {
-      const amount = roundMoney(Math.min(Math.max(0, Number(tender.amount) || 0), remaining));
+      const amount = roundMoney(Math.max(0, Number(tender.amount) || 0));
       if (amount <= 0) continue;
-      remaining = roundMoney(remaining - amount);
+      receivedNow = roundMoney(receivedNow + amount);
       const payment = await tx.payment.create({
         data: {
           id: tender.paymentId || createId("payment"),
@@ -299,7 +300,7 @@ export async function createSale(input: CreateSaleInput) {
       });
       await queueFactorySync(tx, "PAYMENT", payment.id);
     }
-    if (remaining !== totalAmount) await syncInvoicePaymentTotals(tx, invoice.id);
+    if (receivedNow > 0) await syncInvoicePaymentTotals(tx, invoice.id);
     await queueFactorySync(tx, "INVOICE", invoice.id);
 
     const billedBySku = new Map(invoiceLines.map((line) => [line.product.sku, line.boxes]));
@@ -341,9 +342,9 @@ export async function recordPayment(input: { invoiceId: string; amount: number; 
     if (input.paymentId && (await tx.payment.findUnique({ where: { id: input.paymentId }, select: { id: true } }))) {
       return invoice.id; // retry of a payment that was already saved
     }
-    const due = roundMoney(Number(invoice.totalAmount) - Number(invoice.paidAmount));
-    const amount = roundMoney(Math.min(Math.max(0, Number(input.amount) || 0), due));
-    if (amount <= 0) throw new BusinessRuleError(due <= 0 ? "This invoice is already fully paid." : "Enter a valid amount.", 400);
+    // Not capped at the bill's due: paying extra settles old balance / pays ahead.
+    const amount = roundMoney(Math.max(0, Number(input.amount) || 0));
+    if (amount <= 0) throw new BusinessRuleError("Enter a valid amount.", 400);
     const payment = await tx.payment.create({
       data: {
         id: input.paymentId || createId("payment"),
