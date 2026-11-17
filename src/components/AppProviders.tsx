@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { isRoleCode, RoleCode, permissionsFor } from "@/lib/access-control";
+import { Labels, Language, labelsFor, languageStorageKey } from "@/lib/labels";
 import { DeliveryVehicle, storageKeys, writeLocalStore } from "@/lib/local-erp";
 import { defaultDeliveryVehicleId, defaultVehicles } from "@/lib/operations";
 import { ErpStoreProvider } from "@/components/ErpStoreProvider";
@@ -30,6 +31,9 @@ type ActiveRoleContextValue = {
   changeDeliveryVehicle: (vehicleId: string) => void;
   addDeliveryVehicle: () => void;
   updateDeliveryVehicle: (vehicleId: string, patch: Partial<DeliveryVehicle>) => void;
+  language: Language;
+  labels: Labels;
+  changeLanguage: (language: Language) => void;
 };
 
 const ActiveRoleContext = createContext<ActiveRoleContextValue | null>(null);
@@ -72,6 +76,14 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const [isAuthLoaded, setIsAuthLoaded] = useState(false);
   const [activeDeliveryVehicleId, setActiveDeliveryVehicleId] = useState(defaultDeliveryVehicleId);
   const [deliveryVehicles, setDeliveryVehicles] = useState<DeliveryVehicle[]>(defaultVehicles);
+  /*
+    Language is a per-device preference. Until someone picks one it follows the
+    role: field staff read Hindi, the owner and back office English. Rendering
+    starts on English so the server and the first client paint agree — the
+    saved choice is applied in the effect below.
+  */
+  const [language, setLanguage] = useState<Language>("en");
+  const [hasChosenLanguage, setHasChosenLanguage] = useState(false);
 
   const role: RoleCode = session?.role === "ADMIN" && rolePreview ? rolePreview : session?.role ?? "MARKETING";
 
@@ -119,6 +131,34 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       }
     } catch {
       // Browser storage is optional.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage?.getItem(languageStorageKey);
+      if (saved === "hi" || saved === "en") {
+        setLanguage(saved);
+        setHasChosenLanguage(true);
+      }
+    } catch {
+      // Browser storage is optional.
+    }
+  }, []);
+
+  // No explicit choice yet: follow whoever signed in.
+  useEffect(() => {
+    if (hasChosenLanguage || !session) return;
+    setLanguage(session.role === "MARKETING" || session.role === "DELIVERY" ? "hi" : "en");
+  }, [hasChosenLanguage, session]);
+
+  const changeLanguage = useCallback((next: Language) => {
+    setLanguage(next);
+    setHasChosenLanguage(true);
+    try {
+      window.localStorage?.setItem(languageStorageKey, next);
+    } catch {
+      // Preference simply will not survive a reinstall.
     }
   }, []);
 
@@ -208,6 +248,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   }
 
   const permissions = useMemo(() => permissionsFor(role), [role]);
+  const labels = useMemo(() => labelsFor(language), [language]);
 
   return (
     <ActiveRoleContext.Provider
@@ -224,7 +265,10 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         changeRole,
         changeDeliveryVehicle,
         addDeliveryVehicle,
-        updateDeliveryVehicle
+        updateDeliveryVehicle,
+        language,
+        labels,
+        changeLanguage
       }}
     >
       <ErpStoreProvider>{children}</ErpStoreProvider>

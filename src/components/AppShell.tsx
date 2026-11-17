@@ -31,6 +31,7 @@ import { ConfirmationProvider, successMessages, useConfirm } from "@/components/
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { copy } from "@/lib/content";
 import { navItems } from "@/lib/routes";
+import { useLabels } from "@/lib/use-labels";
 
 const navIcons = {
   dashboard: Gauge,
@@ -135,6 +136,7 @@ function AppShellFrame({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const isLoginPage = pathname === "/login";
 
+  const labels = useLabels();
   const visibleNav = useMemo(() => visibleNavForRole(role), [role]);
   const canOpenCurrentPage = canOpenPath(pathname, visibleNav, role);
   const visibleItems = navItems
@@ -148,6 +150,7 @@ function AppShellFrame({ children }: { children: React.ReactNode }) {
         return { ...item, href: "/daily-report", label: "Daily Stock Report" };
       }
       if (item.key === "dashboard") return { ...item, label: "Home" };
+      if (item.key === "settings") return { ...item, label: labels.settingsTitle };
       return item;
     });
   const activeNavKey = pathname.startsWith("/counter")

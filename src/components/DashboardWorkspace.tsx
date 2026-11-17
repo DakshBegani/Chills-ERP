@@ -8,7 +8,7 @@ import { useErpStore } from "@/components/ErpStoreProvider";
 import { invoiceDueAmount } from "@/lib/local-erp";
 import { DailyVehicleReport, localDateKey } from "@/lib/daily-reports";
 import { useCounterDay } from "@/lib/use-counter-day";
-import { hi } from "@/lib/hi";
+import { useLabels } from "@/lib/use-labels";
 import { useEffect, useState } from "react";
 
 type Action = { href: string; label: string; icon: typeof FilePlus2 };
@@ -21,6 +21,7 @@ const isToday = (value: string) => new Date(value).toDateString() === new Date()
 
 export function DashboardWorkspace() {
   const { role, session, activeDeliveryVehicleId, deliveryVehicles } = useActiveRole();
+  const labels = useLabels();
   const { orders, invoices, stock, isLoaded } = useErpStore();
   const show = (value: string | number) => (isLoaded ? value : "—");
   const firstName = session?.displayName ?? "";
@@ -55,13 +56,13 @@ export function DashboardWorkspace() {
     // Entering a counter is not repeated here — the hero below this already is
     // that button, and the two sat one above the other.
     actions = day.dayState === "OPEN"
-      ? [{ href: "/daily-report", label: hi.closeDay, icon: Sunset }]
-      : [{ href: "/daily-report", label: hi.myDailyReport, icon: BarChart3 }];
+      ? [{ href: "/daily-report", label: labels.closeDay, icon: Sunset }]
+      : [{ href: "/daily-report", label: labels.myDailyReport, icon: BarChart3 }];
     stats = [
-      { href: "/counter", label: hi.countersVisited, value: day.isLoading ? "—" : day.summary.visited },
-      { href: "/counter", label: hi.ordersTaken, value: day.isLoading ? "—" : day.summary.withOrder },
-      { href: "/daily-report", label: hi.noOrder, value: day.isLoading ? "—" : day.summary.withoutOrder },
-      { href: "/orders", label: hi.orderValueToday, value: day.isLoading ? "—" : money(day.summary.orderValue) }
+      { href: "/counter", label: labels.countersVisited, value: day.isLoading ? "—" : day.summary.visited },
+      { href: "/counter", label: labels.ordersTaken, value: day.isLoading ? "—" : day.summary.withOrder },
+      { href: "/daily-report", label: labels.noOrder, value: day.isLoading ? "—" : day.summary.withoutOrder },
+      { href: "/orders", label: labels.orderValueToday, value: day.isLoading ? "—" : money(day.summary.orderValue) }
     ];
   } else if (role === "DELIVERY") {
     const mine = orders.filter((order) => order.assignedVehicleId === activeDeliveryVehicleId);
@@ -69,21 +70,21 @@ export function DashboardWorkspace() {
     const boxes = stock.filter((item) => item.vehicleId === activeDeliveryVehicleId).reduce((total, item) => total + item.boxes, 0);
     actions = day.dayState === "OPEN"
       ? [
-        { href: "/orders", label: hi.deliverOrders, icon: Truck },
-        { href: "/delivery/stock/edit", label: hi.loadStock, icon: PackagePlus },
-        { href: "/daily-report", label: hi.closeDay, icon: Sunset }
+        { href: "/orders", label: labels.deliverOrders, icon: Truck },
+        { href: "/delivery/stock/edit", label: labels.loadStock, icon: PackagePlus },
+        { href: "/daily-report", label: labels.closeDay, icon: Sunset }
       ]
       : [
-        { href: "/delivery/stock/edit", label: hi.loadStock, icon: PackagePlus },
-        { href: "/daily-report", label: hi.myDailyReport, icon: BarChart3 }
+        { href: "/delivery/stock/edit", label: labels.loadStock, icon: PackagePlus },
+        { href: "/daily-report", label: labels.myDailyReport, icon: BarChart3 }
       ];
     stats = [
-      { href: "/counter", label: hi.countersVisited, value: day.isLoading ? "—" : day.summary.visited },
-      { href: "/counter", label: hi.invoicesMade, value: day.isLoading ? "—" : day.summary.withOrder },
-      { href: "/daily-report", label: hi.noOrder, value: day.isLoading ? "—" : day.summary.withoutOrder },
-      { href: "/invoices", label: hi.salesToday, value: day.isLoading ? "—" : money(day.summary.orderValue) },
-      { href: "/orders", label: hi.ordersToDeliver, value: show(toDeliver.length) },
-      { href: "/delivery/stock", label: hi.boxesInVehicle, value: show(boxes) }
+      { href: "/counter", label: labels.countersVisited, value: day.isLoading ? "—" : day.summary.visited },
+      { href: "/counter", label: labels.invoicesMade, value: day.isLoading ? "—" : day.summary.withOrder },
+      { href: "/daily-report", label: labels.noOrder, value: day.isLoading ? "—" : day.summary.withoutOrder },
+      { href: "/invoices", label: labels.salesToday, value: day.isLoading ? "—" : money(day.summary.orderValue) },
+      { href: "/orders", label: labels.ordersToDeliver, value: show(toDeliver.length) },
+      { href: "/delivery/stock", label: labels.boxesInVehicle, value: show(boxes) }
     ];
   } else if (role === "BACK_OFFICE") {
     const pendingMarketing = orders.filter((order) => order.source === "MARKETING" && (order.status === "CONFIRMED" || order.status === "DRAFT"));
@@ -131,7 +132,7 @@ export function DashboardWorkspace() {
         <img src="/brand/chills-logo-invoice.png" alt="Chills Amore" />
         <div>
           <span>{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</span>
-          <strong>{hi.hello}, {firstName}</strong>
+          <strong>{labels.hello}, {firstName}</strong>
         </div>
       </header>
 
@@ -143,8 +144,8 @@ export function DashboardWorkspace() {
         <Link className="day-hero" href={"/daily-report" as Route}>
           <span className="day-hero-icon"><Sunrise size={28} aria-hidden="true" /></span>
           <div>
-            <strong>{hi.startDay}</strong>
-            <small>{hi.startDayHint}</small>
+            <strong>{labels.startDay}</strong>
+            <small>{labels.startDayHint}</small>
           </div>
         </Link>
       ) : null}
@@ -154,17 +155,17 @@ export function DashboardWorkspace() {
           <Link className="day-hero is-open" href={"/counter" as Route}>
             <span className="day-hero-icon"><Store size={28} aria-hidden="true" /></span>
             <div>
-              <strong>{hi.enterCounter}</strong>
+              <strong>{labels.enterCounter}</strong>
               <small>
                 {day.summary.visited
-                  ? hi.counterProgress(day.summary.visited, day.summary.withOrder)
-                  : hi.enterCounterHint}
+                  ? labels.counterProgress(day.summary.visited, day.summary.withOrder)
+                  : labels.enterCounterHint}
               </small>
             </div>
           </Link>
           {day.report ? (
             <p className="day-status-line" role="status">
-              {hi.dayStartedAt(new Date(day.report.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}
+              {labels.dayStartedAt(new Date(day.report.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}
             </p>
           ) : null}
         </>
@@ -175,12 +176,12 @@ export function DashboardWorkspace() {
           <Link className="day-hero is-closed" href={"/daily-report" as Route}>
             <span className="day-hero-icon"><Sunset size={28} aria-hidden="true" /></span>
             <div>
-              <strong>{hi.dayClosed}</strong>
-              <small>{hi.dayClosedHint(day.summary.visited, day.summary.withOrder)}</small>
+              <strong>{labels.dayClosed}</strong>
+              <small>{labels.dayClosedHint(day.summary.visited, day.summary.withOrder)}</small>
             </div>
           </Link>
           <p className="day-status-line">
-            {hi.closedByMistake}{" "}
+            {labels.closedByMistake}{" "}
             <button
               type="button"
               className="text-button"
@@ -203,7 +204,7 @@ export function DashboardWorkspace() {
                   .finally(() => setIsReopening(false));
               }}
             >
-              {isReopening ? hi.reopening : hi.reopenDay}
+              {isReopening ? labels.reopening : labels.reopenDay}
             </button>
           </p>
           {reopenMessage ? <div className="detail-toast" role="alert">{reopenMessage}</div> : null}

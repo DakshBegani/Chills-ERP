@@ -1,12 +1,54 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActiveRole } from "@/components/AppProviders";
+import { LanguageSetting } from "@/components/LanguageSetting";
 import { StaffAccountsWorkspace } from "@/components/StaffAccountsWorkspace";
+import { roleLabels } from "@/lib/access-control";
 import { copy } from "@/lib/content";
 
 export function SettingsWorkspace() {
-  const { role, deliveryVehicles, addDeliveryVehicle, updateDeliveryVehicle } = useActiveRole();
+  const router = useRouter();
+  const { role, session, labels, deliveryVehicles, activeDeliveryVehicleId, addDeliveryVehicle, updateDeliveryVehicle, logout } = useActiveRole();
   const isOwner = role === "ADMIN";
+  // Field staff reach this screen for two things only: the language switch and
+  // signing out. Vehicles and staff accounts stay with the owner.
+  const isFieldProfile = role === "MARKETING" || role === "DELIVERY";
+  const myVehicle = deliveryVehicles.find((vehicle) => vehicle.id === activeDeliveryVehicleId);
+
+  if (isFieldProfile) {
+    return (
+      <>
+        <header className="page-header page-header-compact">
+          <div>
+            <h1>{labels.settingsTitle}</h1>
+          </div>
+        </header>
+
+        <section className="settings-layout">
+          <LanguageSetting />
+
+          <div className="panel">
+            <div className="section-toolbar">
+              <h2>{labels.myAccount}</h2>
+            </div>
+            <dl className="settings-account">
+              <div><dt>{labels.signedInAs}</dt><dd>{session?.displayName ?? "—"}</dd></div>
+              <div><dt>{labels.roleLabel}</dt><dd>{roleLabels[role]}</dd></div>
+              {myVehicle ? <div><dt>{labels.vehicleLabel}</dt><dd>{myVehicle.number}</dd></div> : null}
+            </dl>
+            <button
+              type="button"
+              className="button secondary full-width"
+              onClick={() => void logout().then(() => router.replace("/login"))}
+            >
+              {labels.signOut}
+            </button>
+          </div>
+        </section>
+      </>
+    );
+  }
 
   return (
     <>
@@ -18,6 +60,8 @@ export function SettingsWorkspace() {
       </header>
 
       <section className="settings-layout">
+        <LanguageSetting />
+
         <div className="panel">
           <h2>{copy.settings.vehicleManager}</h2>
           <div className="vehicle-editor-list">

@@ -6914,6 +6914,70 @@ tr:last-child td {
 
 .password-toggle:active { color: var(--ink); }
 
+/* ---- Language switch (Settings) ------------------------------------------ */
+.language-panel .section-toolbar h2 {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.language-hint {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.language-options {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.language-option {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+}
+
+.language-option.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.language-option-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.language-option-head strong { font-size: 16px; font-weight: 800; }
+.language-option-head svg { color: var(--accent); }
+.language-option small { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+
+/* Account block on the field-staff settings screen. */
+.settings-account {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.settings-account > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.settings-account dt { color: var(--muted); font-size: 13.5px; font-weight: 650; }
+.settings-account dd { margin: 0; font-size: 14.5px; font-weight: 800; }
+
 /* "हेल्पर (अगर कोई हो): Niket" under a submitted opening reading. */
 .odo-helper-note {
   display: block;

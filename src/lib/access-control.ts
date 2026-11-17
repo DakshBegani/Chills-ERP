@@ -99,7 +99,9 @@ export function visibleNavForRole(role: RoleCode) {
     // Business analytics are the owner's view of the market, not an operational screen.
     analytics: role === "ADMIN",
     access: false,
-    settings: permissions.includes("settings:manage")
+    // Everyone can open Settings: field staff get the language switch and sign
+    // out there, while vehicles and staff accounts inside stay owner-only.
+    settings: true
   };
 }
 

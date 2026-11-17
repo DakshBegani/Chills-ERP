@@ -8,7 +8,7 @@ import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
 import { Overlay } from "@/components/Overlay";
 import { DailyVehicleReport, localDateKey, OdometerStage, StageStatus, stageStatusLabels } from "@/lib/daily-reports";
-import { hi } from "@/lib/hi";
+import { useLabels } from "@/lib/use-labels";
 
 type Vehicle = { id: string; number: string };
 
@@ -136,6 +136,7 @@ function StageCard({
   const confirm = useConfirm();
   const router = useRouter();
   const { session, role } = useActiveRole();
+  const labels = useLabels();
   const fileRef = useRef<HTMLInputElement>(null);
   const isOpening = stage === "OPENING";
   const status: StageStatus = (isOpening ? report?.openingStatus : report?.closingStatus) ?? "NOT_SUBMITTED";
@@ -176,7 +177,7 @@ function StageCard({
   function openCamera() {
     const value = Number(reading);
     if (!value || value <= 0) {
-      setMessage(hi.typeKmFirst);
+      setMessage(labels.typeKmFirst);
       return;
     }
     if (!isOpening && report && value < report.openingOdometer) {
@@ -191,7 +192,7 @@ function StageCard({
   async function onPhoto(file: File | undefined) {
     if (!file || !session) return;
     setBusy(true);
-    setMessage(hi.uploadingPhoto);
+    setMessage(labels.uploadingPhoto);
     try {
       const imageData = await compressOdometerImage(file);
       const response = await fetch("/api/daily-reports", {
@@ -215,8 +216,8 @@ function StageCard({
       // Starting the day leads straight into the counter round; closing it ends there.
       const isFirstSubmission = status === "NOT_SUBMITTED";
       confirm(
-        isOpening ? hi.dayStartedConfirm : hi.dayClosedConfirm,
-        isOpening ? hi.dayStartedDetail : hi.dayClosedDetail
+        isOpening ? labels.dayStartedConfirm : labels.dayClosedConfirm,
+        isOpening ? labels.dayStartedDetail : labels.dayClosedDetail
       );
       router.replace((isOpening && isFirstSubmission ? "/counter" : "/") as Route);
     } catch (error) {
@@ -230,11 +231,11 @@ function StageCard({
   return (
     <section className={`panel odo-stage ${locked ? "is-locked" : ""}`}>
       <div className="section-toolbar">
-        <h2>{isOpening ? hi.startDay : hi.closeDay}</h2>
+        <h2>{isOpening ? labels.startDay : labels.closeDay}</h2>
         <StatusPill status={status} />
       </div>
 
-      {locked ? <p className="odo-hint">{hi.startDayFirst}</p> : null}
+      {locked ? <p className="odo-hint">{labels.startDayFirst}</p> : null}
 
       {status === "CORRECTION_REQUIRED" && note ? (
         <div className="report-correction-alert"><RotateCcw size={16} aria-hidden="true" /><span><strong>Back Office asked to correct:</strong> {note}</span></div>
@@ -243,10 +244,10 @@ function StageCard({
       {!showForm && !locked && savedReading != null ? (
         <div className="odo-submitted">
           <div>
-            <span>{hi.reading}</span>
+            <span>{labels.reading}</span>
             <strong>{savedReading.toLocaleString("en-IN")} KM</strong>
-            {isOpening && report?.helperName ? <small className="odo-helper-note">{hi.helperIfAny}: {report.helperName}</small> : null}
-            {status === "PENDING" ? <button type="button" className="text-button" onClick={() => setIsEditing(true)}>{hi.wrongSendAgain}</button> : null}
+            {isOpening && report?.helperName ? <small className="odo-helper-note">{labels.helperIfAny}: {report.helperName}</small> : null}
+            {status === "PENDING" ? <button type="button" className="text-button" onClick={() => setIsEditing(true)}>{labels.wrongSendAgain}</button> : null}
           </div>
           <Photo src={photo} label={isOpening ? "Opening" : "Closing"} onOpen={onOpenPhoto} />
         </div>
@@ -255,14 +256,14 @@ function StageCard({
       {showForm ? (
         <div className="odo-form">
           <label className="field">
-            <span>{isOpening ? hi.kmNow : hi.kmAtDayEnd}</span>
+            <span>{isOpening ? labels.kmNow : labels.kmAtDayEnd}</span>
             <input type="number" inputMode="decimal" min="0" step="0.1" value={reading} onChange={(event) => setReading(event.target.value)} placeholder="45210" disabled={busy} />
           </label>
           {isOpening ? (
             <label className="field">
-              <span>{hi.helperIfAny}</span>
+              <span>{labels.helperIfAny}</span>
               <select value={helperName} onChange={(event) => setHelperName(event.target.value)} disabled={busy}>
-                <option value="">{hi.noHelper}</option>
+                <option value="">{labels.noHelper}</option>
                 {helperOptions.map((name) => (
                   <option key={name} value={name}>{name}</option>
                 ))}
@@ -270,7 +271,7 @@ function StageCard({
             </label>
           ) : null}
           <button type="button" className="button primary full-width" onClick={openCamera} disabled={busy}>
-            <Camera size={18} aria-hidden="true" /> {busy ? hi.sending : hi.takePhotoAndSend}
+            <Camera size={18} aria-hidden="true" /> {busy ? labels.sending : labels.takePhotoAndSend}
           </button>
           {/* capture="environment" opens the back camera directly on phones */}
           <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(event) => void onPhoto(event.target.files?.[0])} />
