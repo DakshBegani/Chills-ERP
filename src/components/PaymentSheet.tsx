@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Banknote, Smartphone } from "lucide-react";
 import { Overlay } from "@/components/Overlay";
 import { upiAccounts } from "@/lib/content";
+import { hi } from "@/lib/hi";
 import { createId } from "@/lib/id";
 import { PaymentMode } from "@/lib/local-erp";
 
@@ -77,20 +78,20 @@ export function PaymentSheet({
         <header>
           <div>
             <span>{partyName}</span>
-            <h2 id="payment-title">Bill {money(total)}</h2>
+            <h2 id="payment-title">{hi.billLabel(money(total))}</h2>
           </div>
-          <button className="cart-close-button" type="button" onClick={onClose} aria-label="Close">×</button>
+          <button className="cart-close-button" type="button" onClick={onClose} aria-label={hi.close}>×</button>
         </header>
 
         <div className="payment-sheet-body">
           <div className="payment-tender-row">
-            <span className="payment-tender-label"><Banknote size={18} aria-hidden="true" /> Cash</span>
-            <input value={cash} onChange={(event) => setCash(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label="Cash received" />
+            <span className="payment-tender-label"><Banknote size={18} aria-hidden="true" /> {hi.cash}</span>
+            <input value={cash} onChange={(event) => setCash(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label={hi.cash} />
           </div>
 
           <div className="payment-tender-row">
-            <span className="payment-tender-label"><Smartphone size={18} aria-hidden="true" /> UPI</span>
-            <input value={upi} onChange={(event) => setUpi(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label="UPI received" />
+            <span className="payment-tender-label"><Smartphone size={18} aria-hidden="true" /> {hi.upi}</span>
+            <input value={upi} onChange={(event) => setUpi(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label={hi.upi} />
           </div>
 
           {upiAmount > 0 ? (
@@ -103,7 +104,7 @@ export function PaymentSheet({
                 ))}
               </div>
               <label className="field">
-                <span>UTR — last 4 digits</span>
+                <span>{hi.utrLast4}</span>
                 <input
                   value={reference}
                   onChange={(event) => setReference(event.target.value.replace(/\D/g, "").slice(0, 4))}
@@ -118,43 +119,43 @@ export function PaymentSheet({
           {showOther ? (
             <>
               <div className="payment-tender-row">
-                <span className="payment-tender-label">Cheque</span>
-                <input value={cheque} onChange={(event) => setCheque(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label="Cheque amount" />
+                <span className="payment-tender-label">{hi.cheque}</span>
+                <input value={cheque} onChange={(event) => setCheque(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label={hi.cheque} />
               </div>
               {chequeAmount > 0 ? (
                 <label className="field">
-                  <span>Cheque no.</span>
-                  <input value={chequeNumber} onChange={(event) => setChequeNumber(event.target.value)} placeholder="Optional" />
+                  <span>{hi.chequeNo}</span>
+                  <input value={chequeNumber} onChange={(event) => setChequeNumber(event.target.value)} placeholder={hi.optional} />
                 </label>
               ) : null}
               <div className="payment-tender-row">
-                <span className="payment-tender-label">Card</span>
-                <input value={card} onChange={(event) => setCard(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label="Card amount" />
+                <span className="payment-tender-label">{hi.card}</span>
+                <input value={card} onChange={(event) => setCard(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="0" aria-label={hi.card} />
               </div>
             </>
           ) : (
             <button type="button" className="payment-other-link" onClick={() => setShowOther(true)}>
-              Other payment options
+              {hi.otherPaymentOptions}
             </button>
           )}
 
           <div className="payment-summary">
-            <span>Paid now <b>{money(paid)}</b></span>
+            <span>{hi.paidNow} <b>{money(paid)}</b></span>
             <span>
-              {balance >= 0 ? "Balance" : "Extra paid"}{" "}
+              {balance >= 0 ? hi.balance : hi.extraPaid}{" "}
               <b className={balance > 0 ? "text-danger" : undefined}>{money(Math.abs(balance))}</b>
             </span>
           </div>
           {balance < 0 ? (
             <p className="payment-overpay-note" role="status">
-              {money(Math.abs(balance))} more than this bill — it will reduce the shop&apos;s old balance.
+              {hi.extraPaidNote(money(Math.abs(balance)))}
             </p>
           ) : null}
         </div>
 
         <footer>
           <button className="button primary" type="button" onClick={submit} disabled={busy}>
-            {busy ? "Saving…" : paid <= 0 ? `${confirmLabel} · Pay later` : confirmLabel}
+            {busy ? hi.saving : paid <= 0 ? `${confirmLabel} · ${hi.payLater}` : confirmLabel}
           </button>
         </footer>
       </section>

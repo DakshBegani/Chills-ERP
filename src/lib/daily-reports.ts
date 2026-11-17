@@ -11,6 +11,8 @@ export type DailyVehicleReport = {
   roleCode: string;
   vehicleId: string;
   vehicleName: string;
+  /** Another field employee riding along today, picked when the day is started. */
+  helperName: string | null;
   openingOdometer: number;
   closingOdometer: number | null;
   /** "stored" in lists (photo exists, not downloaded), the full data URL when one report is opened. */

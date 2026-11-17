@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { localDateKey, OdometerStage, StageStatus } from "@/lib/daily-reports";
 import { createId } from "@/lib/id";
 import { requireRole, requireSession } from "@/lib/auth/guard";
+import { mirrorVehicleRunning } from "@/lib/factory/vehicle-running";
 
 function fail(status: number, message: string) {
   return jsonData({ message }, { status });
@@ -27,6 +28,7 @@ function serialize(report: DbReport, includeImages = false) {
     roleCode: report.roleCode,
     vehicleId: report.vehicleId,
     vehicleName: report.vehicleName,
+    helperName: report.helperName,
     openingOdometer: report.openingOdometer.toNumber(),
     closingOdometer: report.closingOdometer?.toNumber() ?? null,
     openingImageData: report.openingImageData ? (includeImages ? report.openingImageData : STORED) : null,
@@ -123,7 +125,9 @@ export async function POST(request: NextRequest) {
       reading: number;
       imageData: string;
       vehicleName?: string;
+      helperName?: string;
     };
+    const helperName = body.helperName?.trim() || null;
 
     const username = session.username;
     const vehicleId = session.vehicleId;
@@ -154,6 +158,7 @@ export async function POST(request: NextRequest) {
           roleCode: session.role,
           vehicleId,
           vehicleName: body.vehicleName ?? vehicleId,
+          helperName,
           openingOdometer: reading,
           openingImageData: imageData,
           openingStatus: "PENDING",
@@ -166,9 +171,12 @@ export async function POST(request: NextRequest) {
           openingNote: null,
           openingVerifiedByUsername: null,
           openingVerifiedAt: null,
+          // Re-sending the opening reading can also correct who is helping.
+          helperName,
           status: overallStatus("PENDING", closingStatus)
         }
       });
+      void mirrorVehicleRunning(saved).catch(() => undefined);
       return jsonData(serialize(saved));
     }
 
@@ -187,6 +195,7 @@ export async function POST(request: NextRequest) {
         status: overallStatus(existing.openingStatus, "PENDING")
       }
     });
+    void mirrorVehicleRunning(saved).catch(() => undefined);
     return jsonData(serialize(saved));
   } catch (error) {
     return jsonError(error);
@@ -227,6 +236,9 @@ export async function PUT(request: NextRequest) {
         status: overallStatus(existing.openingStatus, "NOT_SUBMITTED")
       }
     });
+    // Puts the factory's cl_kms back to the opening reading, so a reopened day
+    // does not keep yesterday's distance on the books.
+    void mirrorVehicleRunning(saved).catch(() => undefined);
     return jsonData(serialize(saved));
   } catch (error) {
     return jsonError(error);

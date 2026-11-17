@@ -8,6 +8,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
 import { Overlay } from "@/components/Overlay";
+import { hi } from "@/lib/hi";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { PaymentChoice, PaymentSheet } from "@/components/PaymentSheet";
 import { createId } from "@/lib/id";
@@ -300,7 +301,7 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
             const code = partyNumberFromQr(decodedText).toLowerCase();
             const match = partiesRef.current.find((party) => party.isActive && party.partyNumber.toLowerCase() === code);
             if (!match) {
-              setScannerMessage("This QR is not linked to a shop. Search the shop name instead.");
+              setScannerMessage(hi.qrNotLinked);
               return;
             }
             handled = true;
@@ -341,11 +342,11 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
             retried = true;
             void startScanner();
           } else {
-            setScannerMessage("Camera did not start. Close this and tap Scan again.");
+            setScannerMessage(hi.cameraBlackRetry);
           }
         }
       } catch {
-        if (!cancelled) setScannerMessage("Camera could not start. Allow camera access in phone settings, or search the shop below.");
+        if (!cancelled) setScannerMessage(hi.cameraFailed);
       }
     }
 
@@ -367,51 +368,51 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
     <div className="flow-screen">
       <button type="button" className="scan-hero" onClick={openScanner}>
         <span className="scan-hero-icon"><Camera size={30} aria-hidden="true" /></span>
-        <strong>Scan shop QR</strong>
-        <small>Point the camera at the QR sticker in the shop</small>
+        <strong>{hi.scanShopQr}</strong>
+        <small>{hi.scanShopQrHint}</small>
       </button>
 
       {currentParty && itemCount ? (
         <button type="button" className="selected-party-chip" onClick={() => router.push((nextHref ?? paths[mode].categories) as Route)}>
           <span>
-            <strong>Continue with {currentParty.name}</strong>
-            <small>{itemCount} {itemCount === 1 ? "item" : "items"} in cart</small>
+            <strong>{hi.continueWith(currentParty.name)}</strong>
+            <small>{hi.itemsInCart(itemCount)}</small>
           </span>
-          <em>Continue</em>
+          <em>{hi.continueLabel}</em>
         </button>
       ) : null}
 
-      <div className="party-picker-divider"><span>or search shop</span></div>
+      <div className="party-picker-divider"><span>{hi.orSearchShop}</span></div>
 
       <div className="flow-search">
         <Search size={18} aria-hidden="true" />
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Shop name, code or phone" aria-label="Search shop" />
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={hi.searchShopPlaceholder} aria-label={hi.searchShopPlaceholder} />
         {search ? <button type="button" onClick={() => setSearch("")} aria-label="Clear search"><X size={16} /></button> : null}
       </div>
 
       <div className="party-result-list">
-        {isLoading && !parties.length ? <div className="table-empty">Loading shops…</div> : null}
+        {isLoading && !parties.length ? <div className="table-empty">{hi.loadingShops}</div> : null}
         {partyOptions.map((party) => (
           <button type="button" key={party.partyNumber} className={party.partyNumber === draft.partyNumber ? "active" : undefined} onClick={() => choose(party.partyNumber)}>
             <strong>{party.name}</strong>
             <span>{[party.routeCode, party.phone].filter(Boolean).join(" · ") || party.partyNumber}</span>
           </button>
         ))}
-        {!isLoading && !partyOptions.length ? <div className="table-empty">No shop matches “{search}”.</div> : null}
+        {!isLoading && !partyOptions.length ? <div className="table-empty">{hi.noShopMatch(search)}</div> : null}
       </div>
 
       {isScannerOpen ? (
         <Overlay>
-        <div className="scanner-backdrop" role="dialog" aria-modal="true" aria-label="Scan shop QR" onClick={() => setIsScannerOpen(false)}>
+        <div className="scanner-backdrop" role="dialog" aria-modal="true" aria-label={hi.scanShopQr} onClick={() => setIsScannerOpen(false)}>
           {/* Tapping the card itself must not dismiss it — only the area around it. */}
           <div className="scanner-sheet" onClick={(event) => event.stopPropagation()}>
             <div className="scanner-sheet-toolbar">
-              <div><strong>Scan shop QR</strong><small>Hold the phone steady over the sticker</small></div>
+              <div><strong>{hi.scanShopQr}</strong><small>{hi.scanHoldSteady}</small></div>
               <button type="button" className="icon-button" onClick={() => setIsScannerOpen(false)} aria-label="Close scanner"><X size={20} /></button>
             </div>
             <div id={scannerId} className="counter-qr-reader" />
             {scannerMessage ? <p className="scanner-message">{scannerMessage}</p> : null}
-            <button type="button" className="button secondary full-width" onClick={() => setIsScannerOpen(false)}>Type shop name instead</button>
+            <button type="button" className="button secondary full-width" onClick={() => setIsScannerOpen(false)}>{hi.typeShopInstead}</button>
           </div>
         </div>
         </Overlay>
@@ -448,10 +449,10 @@ function PartyHeader({ mode }: { mode: FlowMode }) {
   return (
     <Link href={paths[mode].party as Route} className="flow-party-bar">
       <span>
-        <small>{mode === "sale" ? "Invoice for" : "Order for"}</small>
+        <small>{mode === "sale" ? hi.invoiceFor : hi.orderFor}</small>
         <strong>{party?.name ?? "…"}</strong>
       </span>
-      <em>Change</em>
+      <em>{hi.change}</em>
     </Link>
   );
 }
@@ -461,11 +462,11 @@ function CartBar({ mode, onOpen }: { mode: FlowMode; onOpen: () => void }) {
   return (
     <div className="cart-bar">
       <div>
-        <span>{items.length} {items.length === 1 ? "item" : "items"} · {totalBoxes} {totalBoxes === 1 ? "box" : "boxes"}</span>
+        <span>{items.length} {hi.items} · {totalBoxes} {hi.boxes}</span>
         <strong>{money(total)}</strong>
       </div>
       <button type="button" className="button primary" onClick={onOpen} disabled={!items.length}>
-        <ShoppingBag size={18} aria-hidden="true" /> View cart
+        <ShoppingBag size={18} aria-hidden="true" /> {hi.viewCart}
       </button>
     </div>
   );
@@ -539,7 +540,7 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
         await recordOrderVisit(party, { orderId: saved.id, orderNumber: saved.orderNumber, orderAmount: saved.totalAmount });
       }
       clearFlowDraft(mode);
-      confirm(role === "MARKETING" ? "Order sent to Back Office" : "Order placed", `${saved.orderNumber} · ${money(saved.totalAmount)}`);
+      confirm(role === "MARKETING" ? hi.orderSentToOffice : hi.orderPlaced, `${saved.orderNumber} · ${money(saved.totalAmount)}`);
       router.replace("/" as Route);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save the order. Please try again.");
@@ -578,9 +579,9 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
       }
       clearFlowDraft(mode);
       confirm(
-        "Invoice generated",
-        receivedNow ? `${result.invoice?.invoiceNumber ?? ""} · ${money(receivedNow)} received` : result.invoice?.invoiceNumber,
-        result.invoice ? { label: "View / share invoice", href: `/invoices/${result.invoice.id}` } : undefined
+        hi.invoiceGenerated,
+        receivedNow ? `${result.invoice?.invoiceNumber ?? ""} · ${hi.received(money(receivedNow))}` : result.invoice?.invoiceNumber,
+        result.invoice ? { label: hi.viewShareInvoice, href: `/invoices/${result.invoice.id}` } : undefined
       );
       router.replace("/" as Route);
     } catch (error) {
@@ -597,7 +598,7 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
         <section className="order-cart-sheet" role="dialog" aria-modal="true" aria-labelledby="cart-title" onClick={(event) => event.stopPropagation()}>
           <header>
             <div>
-              <span>Cart</span>
+              <span>{hi.cart}</span>
               <h2 id="cart-title">{party?.name ?? "Cart"}</h2>
             </div>
             <button className="cart-close-button" type="button" onClick={onClose} aria-label="Close cart">×</button>
@@ -648,7 +649,7 @@ function CartSheet({ mode, onClose }: { mode: FlowMode; onClose: () => void }) {
       </div>
       </Overlay>
       {isPaymentOpen ? (
-        <PaymentSheet total={total} partyName={party?.name ?? ""} busy={busy} confirmLabel="Generate invoice" onClose={() => !busy && setIsPaymentOpen(false)} onConfirm={generateInvoice} />
+        <PaymentSheet total={total} partyName={party?.name ?? ""} busy={busy} confirmLabel={hi.generateInvoice} onClose={() => !busy && setIsPaymentOpen(false)} onConfirm={generateInvoice} />
       ) : null}
     </>
   );

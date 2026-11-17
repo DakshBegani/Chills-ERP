@@ -60,11 +60,17 @@ html {
 
 body {
   margin: 0;
-  font-family: var(--font-body);
+  /*
+    Devanagari comes second on purpose: the browser resolves fonts per glyph,
+    so Latin text keeps Source Sans and only Hindi characters fall through to
+    Noto. That is what lets one label mix both — "QR स्कैन करें".
+  */
+  font-family: var(--font-body), var(--font-devanagari);
   min-height: 100vh;
   accent-color: var(--accent);
   letter-spacing: 0.01em;
-  line-height: 1.65;
+  /* Devanagari matras need a little more vertical room than Latin. */
+  line-height: 1.7;
 }
 
 body::before {
@@ -971,7 +977,7 @@ textarea:focus-visible {
 .party-detail-row strong {
   color: var(--ink);
   font-size: 15px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .party-search-bar {
@@ -1840,7 +1846,7 @@ tr:last-child td {
   color: var(--muted);
   font-weight: 800;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .selected-party-confirmation {
@@ -2997,7 +3003,7 @@ tr:last-child td {
 }
 
 .stock-ledger-table td:first-child {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-weight: 750;
 }
 
@@ -3595,7 +3601,7 @@ tr:last-child td {
 }
 
 .daily-report-stats strong {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-family: var(--font-display), Georgia, serif;
   font-size: clamp(18px, 2vw, 25px);
   font-weight: 500;
@@ -4521,7 +4527,7 @@ tr:last-child td {
   }
 
   .order-details-page .detail-stat-grid strong {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     font-size: 12px;
     line-height: 1.1;
   }
@@ -6309,12 +6315,42 @@ tr:last-child td {
 .dsr-table td small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .dsr-table tr:last-child td { border-bottom: 0; }
 
+/*
+  Long party names in tables.
+  `break-word` (set everywhere in place of `anywhere`) keeps whole words
+  together, so a name wraps between words instead of splitting mid-word, and
+  these rules give the name column the room to do it: it takes the slack while
+  the number columns stay on one line.
+*/
+.dsr-table td,
+.data-table td,
+.stock-ledger-table td {
+  hyphens: none;
+}
+
+.dsr-table th:first-child,
+.dsr-table td:first-child,
+.dsr-bills-table th:nth-child(2),
+.dsr-bills-table td:nth-child(2) {
+  min-width: 0;
+}
+
+/* Numbers never wrap — a wrapped amount is unreadable on a printed sheet. */
+.dsr-table td:not(:first-child),
+.dsr-bills-table td:not(:nth-child(2)) {
+  white-space: nowrap;
+}
+
+.dsr-bills-table td:nth-child(2) {
+  white-space: normal;
+}
+
 /* Bills & collections: party names and references need room, so columns size themselves. */
 .dsr-bills-table th:not(:first-child),
 .dsr-bills-table td:not(:first-child) { width: auto; }
 .dsr-bills-table th:nth-child(2),
 .dsr-bills-table td:nth-child(2) { text-align: left; }
-.dsr-bills-table td { overflow-wrap: anywhere; }
+.dsr-bills-table td { overflow-wrap: break-word; }
 .dsr-bills-table tfoot td { border-top: 2px solid var(--ink); border-bottom: 0; }
 
 /* ---- Confirmation animation -------------------------------------------------- */
@@ -6877,6 +6913,15 @@ tr:last-child td {
 }
 
 .password-toggle:active { color: var(--ink); }
+
+/* "हेल्पर (अगर कोई हो): Niket" under a submitted opening reading. */
+.odo-helper-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+}
 
 /* Small status line under the day hero: "Day started at 7:45 AM" / reopen link. */
 .day-status-line {

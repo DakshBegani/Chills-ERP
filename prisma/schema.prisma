@@ -286,6 +286,9 @@ model DailyVehicleReport {
   roleCode           String
   vehicleId          String
   vehicleName        String
+  /// Another field employee riding along today, chosen when the day is started.
+  /// Mirrored to the factory's tbl_vehicle_running_details.helper_name.
+  helperName         String?
   openingOdometer    Decimal   @db.Decimal(12, 1)
   closingOdometer    Decimal?  @db.Decimal(12, 1)
   openingImageData   String?   @db.Text

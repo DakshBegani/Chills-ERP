@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { useActiveRole } from "@/components/AppProviders";
 import { copy } from "@/lib/content";
+import { hi } from "@/lib/hi";
 
 /** Where each role lands after signing in. */
 const HOME_FOR_ROLE: Record<string, string> = {
@@ -51,26 +52,26 @@ export default function LoginPage() {
         <span className="login-logo-shell">
           <img src="/brand/chills-logo.png" alt="Chills Amore logo" />
         </span>
-        <h1>{copy.auth.signIn}</h1>
+        <h1>{hi.signIn}</h1>
       </div>
 
       <form className="login-form-panel" onSubmit={submitLogin}>
         <div className="field">
-          <label>{copy.auth.username}</label>
-          <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" placeholder="Enter username" autoCapitalize="none" spellCheck={false} disabled={isSubmitting} />
+          <label>{hi.username}</label>
+          <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" placeholder={hi.enterUsername} autoCapitalize="none" spellCheck={false} disabled={isSubmitting} />
         </div>
         <div className="field">
-          <label>{copy.auth.password}</label>
+          <label>{hi.password}</label>
           <div className="password-field">
-            <input value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter password" type={showPassword ? "text" : "password"} disabled={isSubmitting} />
-            <button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>
+            <input value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={hi.enterPassword} type={showPassword ? "text" : "password"} disabled={isSubmitting} />
+            <button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? hi.hidePassword : hi.showPassword}>
               {showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
             </button>
           </div>
         </div>
         {message ? <div className="warning">{message}</div> : null}
         <button className="button primary glow" type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Signing in…" : copy.auth.signIn}
+          {isSubmitting ? hi.signingIn : hi.signIn}
         </button>
       </form>
     </main>

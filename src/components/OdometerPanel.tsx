@@ -8,6 +8,7 @@ import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
 import { Overlay } from "@/components/Overlay";
 import { DailyVehicleReport, localDateKey, OdometerStage, StageStatus, stageStatusLabels } from "@/lib/daily-reports";
+import { hi } from "@/lib/hi";
 
 type Vehicle = { id: string; number: string };
 
@@ -144,6 +145,8 @@ function StageCard({
   const [isEditing, setIsEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [helperName, setHelperName] = useState("");
+  const [helperOptions, setHelperOptions] = useState<string[]>([]);
   const locked = !isOpening && (report?.openingStatus ?? "NOT_SUBMITTED") === "NOT_SUBMITTED";
   const showForm = !locked && (status === "NOT_SUBMITTED" || status === "CORRECTION_REQUIRED" || isEditing);
 
@@ -151,10 +154,29 @@ function StageCard({
     setReading(savedReading != null && savedReading > 0 ? String(savedReading) : "");
   }, [savedReading]);
 
+  useEffect(() => {
+    setHelperName(report?.helperName ?? "");
+  }, [report?.helperName]);
+
+  // Who else could be riding along. Only needed on the opening card.
+  useEffect(() => {
+    if (!isOpening || !showForm) return;
+    let cancelled = false;
+    fetch("/api/staff/field", { cache: "no-store", credentials: "same-origin" })
+      .then(async (response) => (response.ok ? ((await response.json()) as { data: string[] }).data : []))
+      .then((names) => {
+        if (!cancelled) setHelperOptions(names);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpening, showForm]);
+
   function openCamera() {
     const value = Number(reading);
     if (!value || value <= 0) {
-      setMessage("Type the km reading first.");
+      setMessage(hi.typeKmFirst);
       return;
     }
     if (!isOpening && report && value < report.openingOdometer) {
@@ -169,7 +191,7 @@ function StageCard({
   async function onPhoto(file: File | undefined) {
     if (!file || !session) return;
     setBusy(true);
-    setMessage("Uploading photo…");
+    setMessage(hi.uploadingPhoto);
     try {
       const imageData = await compressOdometerImage(file);
       const response = await fetch("/api/daily-reports", {
@@ -181,7 +203,8 @@ function StageCard({
           reading: Number(reading),
           imageData,
           // Employee, role and vehicle come from the server session.
-          vehicleName: vehicle.number
+          vehicleName: vehicle.number,
+          ...(isOpening ? { helperName } : {})
         })
       });
       const payload = (await response.json().catch(() => ({}))) as { data?: DailyVehicleReport & { message?: string }; message?: string };
@@ -192,8 +215,8 @@ function StageCard({
       // Starting the day leads straight into the counter round; closing it ends there.
       const isFirstSubmission = status === "NOT_SUBMITTED";
       confirm(
-        isOpening ? "Day started" : "Day closed",
-        isOpening ? "Back Office will verify the photo. Start entering counters." : "Back Office will verify the photo"
+        isOpening ? hi.dayStartedConfirm : hi.dayClosedConfirm,
+        isOpening ? hi.dayStartedDetail : hi.dayClosedDetail
       );
       router.replace((isOpening && isFirstSubmission ? "/counter" : "/") as Route);
     } catch (error) {
@@ -207,11 +230,11 @@ function StageCard({
   return (
     <section className={`panel odo-stage ${locked ? "is-locked" : ""}`}>
       <div className="section-toolbar">
-        <h2>{isOpening ? "Start your day" : "Close the day"}</h2>
+        <h2>{isOpening ? hi.startDay : hi.closeDay}</h2>
         <StatusPill status={status} />
       </div>
 
-      {locked ? <p className="odo-hint">Start your day first, then you can close it.</p> : null}
+      {locked ? <p className="odo-hint">{hi.startDayFirst}</p> : null}
 
       {status === "CORRECTION_REQUIRED" && note ? (
         <div className="report-correction-alert"><RotateCcw size={16} aria-hidden="true" /><span><strong>Back Office asked to correct:</strong> {note}</span></div>
@@ -220,9 +243,10 @@ function StageCard({
       {!showForm && !locked && savedReading != null ? (
         <div className="odo-submitted">
           <div>
-            <span>Reading</span>
-            <strong>{savedReading.toLocaleString("en-IN")} km</strong>
-            {status === "PENDING" ? <button type="button" className="text-button" onClick={() => setIsEditing(true)}>Wrong? Send again</button> : null}
+            <span>{hi.reading}</span>
+            <strong>{savedReading.toLocaleString("en-IN")} KM</strong>
+            {isOpening && report?.helperName ? <small className="odo-helper-note">{hi.helperIfAny}: {report.helperName}</small> : null}
+            {status === "PENDING" ? <button type="button" className="text-button" onClick={() => setIsEditing(true)}>{hi.wrongSendAgain}</button> : null}
           </div>
           <Photo src={photo} label={isOpening ? "Opening" : "Closing"} onOpen={onOpenPhoto} />
         </div>
@@ -231,11 +255,22 @@ function StageCard({
       {showForm ? (
         <div className="odo-form">
           <label className="field">
-            <span>{isOpening ? "Km on the meter now" : "Km on the meter at day end"}</span>
-            <input type="number" inputMode="decimal" min="0" step="0.1" value={reading} onChange={(event) => setReading(event.target.value)} placeholder="e.g. 45210" disabled={busy} />
+            <span>{isOpening ? hi.kmNow : hi.kmAtDayEnd}</span>
+            <input type="number" inputMode="decimal" min="0" step="0.1" value={reading} onChange={(event) => setReading(event.target.value)} placeholder="45210" disabled={busy} />
           </label>
+          {isOpening ? (
+            <label className="field">
+              <span>{hi.helperIfAny}</span>
+              <select value={helperName} onChange={(event) => setHelperName(event.target.value)} disabled={busy}>
+                <option value="">{hi.noHelper}</option>
+                {helperOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <button type="button" className="button primary full-width" onClick={openCamera} disabled={busy}>
-            <Camera size={18} aria-hidden="true" /> {busy ? "Sending…" : "Take photo & send"}
+            <Camera size={18} aria-hidden="true" /> {busy ? hi.sending : hi.takePhotoAndSend}
           </button>
           {/* capture="environment" opens the back camera directly on phones */}
           <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(event) => void onPhoto(event.target.files?.[0])} />

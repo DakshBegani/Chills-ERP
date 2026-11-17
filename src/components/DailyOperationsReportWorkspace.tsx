@@ -170,6 +170,7 @@ export function DailyOperationsReportWorkspace() {
 
       <section className="dsr-stats">
         <article><span>Kilometres</span><strong>{reportedKm != null ? `${reportedKm.toLocaleString("en-IN")} km` : "—"}</strong></article>
+        {selectedReport?.helperName ? <article><span>Helper</span><strong>{selectedReport.helperName}</strong></article> : null}
         {!isMarketingVehicle ? (
           <>
             <article><span>Invoices</span><strong>{isDsrLoading ? "…" : dsr?.invoiceCount ?? 0}</strong></article>

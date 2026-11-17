@@ -32,6 +32,19 @@ const playfair = localFont({
   fallback: ["Georgia", "serif"]
 });
 
+// Field staff read the app in Devanagari, and Source Sans carries no
+// Devanagari glyphs — without this the Hindi labels fall back to whatever the
+// phone happens to have. Listed after the body font in the CSS stack, so the
+// browser picks per glyph: "QR स्कैन करें" renders QR in Source Sans and the
+// Devanagari in Noto, in one line of text.
+const notoDevanagari = localFont({
+  src: "./fonts/noto-sans-devanagari.woff2",
+  weight: "400 700",
+  variable: "--font-devanagari",
+  display: "swap",
+  fallback: ["system-ui", "sans-serif"]
+});
+
 // IBM Plex Mono is not published as a variable font, so each weight is its own
 // file.
 const plexMono = localFont({
@@ -63,7 +76,7 @@ export const dynamic = "force-dynamic";
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${sourceSans.variable} ${playfair.variable} ${plexMono.variable}`} suppressHydrationWarning>
+      <body className={`${sourceSans.variable} ${playfair.variable} ${plexMono.variable} ${notoDevanagari.variable}`} suppressHydrationWarning>
         <VersionWatcher />
         <AppProviders>
           <AppShell>{children}</AppShell>
