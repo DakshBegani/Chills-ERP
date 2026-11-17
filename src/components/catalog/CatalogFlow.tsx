@@ -4,10 +4,11 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { Camera, Search, ShoppingBag, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
 import { Overlay } from "@/components/Overlay";
+import { QrScanner } from "@/components/QrScanner";
 import { useLabels } from "@/lib/use-labels";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { PaymentChoice, PaymentSheet } from "@/components/PaymentSheet";
@@ -186,11 +187,6 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   const [search, setSearch] = useState("");
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [scannerMessage, setScannerMessage] = useState("");
-  // Bumped on every open so each scan gets a brand-new container element; a
-  // reused one can keep a dead <video> from the previous scan and render black.
-  const [scannerSession, setScannerSession] = useState(0);
-  const scannerBaseId = `counter-scanner-${useId().replaceAll(":", "")}`;
-  const scannerId = `${scannerBaseId}-${scannerSession}`;
   const partyOptions = useMemo(() => rankedPartyOptions(parties, search, 30), [parties, search]);
   const currentParty = parties.find((party) => party.partyNumber === draft.partyNumber);
   const itemCount = Object.values(draft.quantities).filter((value) => value > 0).length;
@@ -205,163 +201,24 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   const partiesRef = useRef(parties);
   partiesRef.current = parties;
 
-  /*
-    Camera lifecycle, third attempt — and the reason the first two failed.
-
-    A successful scan navigates away (choose → router.push), so React unmounts
-    this screen immediately. html5-qrcode's stop() is async and needs its
-    container in the DOM; by the time it ran, the element was gone, it threw
-    part-way through, and it never reached the code that stops the MediaStream
-    tracks. The camera stayed held by the dead page, so the NEXT scanner opened
-    onto a black preview until the whole page was reloaded.
-
-    So the hardware is now released by US, synchronously, from the captured
-    <video> element — before any await, and regardless of what html5-qrcode
-    manages to do afterwards. Stopping tracks that are already stopped is a
-    no-op, so the later stop() call staying in place is harmless.
-  */
-  useEffect(() => {
-    if (!isScannerOpen) return;
-    let cancelled = false;
-    let handled = false;
-    let retried = false;
-    let scanner: import("html5-qrcode").Html5Qrcode | null = null;
-    let starting: Promise<unknown> | null = null;
-    let video: HTMLVideoElement | null = null;
-
-    /**
-     * Hands the camera back to the OS. Safe to call twice. Pausing and
-     * detaching srcObject matters on Android WebViews: a stopped track whose
-     * stream is still attached to a <video> can keep the hardware "busy", and
-     * the next getUserMedia then returns a stream that never produces frames
-     * — the black preview.
-     */
-    function releaseCamera() {
-      const element = video;
-      video = null;
-      const stream = (element?.srcObject ?? null) as MediaStream | null;
-      try {
-        element?.pause();
-      } catch {
-        // Fine, we only care about the tracks.
-      }
-      if (element) element.srcObject = null;
-      if (!stream) return;
-      for (const track of stream.getTracks()) {
-        try {
-          track.stop();
-        } catch {
-          // Already stopped.
-        }
-      }
-    }
-
-    async function stopScanner() {
-      releaseCamera();
-      const active = scanner;
-      scanner = null;
-      if (!active) return;
-      try {
-        await starting;
-      } catch {
-        // start() itself failed; there is nothing running to stop.
-      }
-      try {
-        if (active.isScanning) await active.stop();
-      } catch {
-        // Already stopped, or the container was unmounted first.
-      }
-      try {
-        active.clear();
-      } catch {
-        // The container is already gone from the DOM.
-      }
-    }
-
-    /** True once the preview is actually drawing frames. */
-    async function waitForFrames(element: HTMLVideoElement, timeoutMs: number) {
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
-        if (cancelled || handled) return true;
-        if (element.videoWidth > 0 && element.readyState >= 2) return true;
-        await new Promise((resolve) => setTimeout(resolve, 120));
-      }
+  /**
+   * One scanned sticker. Returning false means "not a shop we know" and leaves
+   * the camera running so the next sticker can be tried.
+   */
+  const onCode = useCallback((value: string) => {
+    const code = partyNumberFromQr(value).toLowerCase();
+    const match = partiesRef.current.find((party) => party.isActive && party.partyNumber.toLowerCase() === code);
+    if (!match) {
+      setScannerMessage(labels.qrNotLinked);
       return false;
     }
-
-    async function startScanner() {
-      try {
-        const { Html5Qrcode } = await import("html5-qrcode");
-        if (cancelled) return;
-        scanner = new Html5Qrcode(scannerId, false);
-        starting = scanner.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 230, height: 230 } },
-          (decodedText) => {
-            if (handled) return;
-            const code = partyNumberFromQr(decodedText).toLowerCase();
-            const match = partiesRef.current.find((party) => party.isActive && party.partyNumber.toLowerCase() === code);
-            if (!match) {
-              setScannerMessage(labels.qrNotLinked);
-              return;
-            }
-            handled = true;
-            try {
-              navigator.vibrate?.(40);
-            } catch {
-              // optional
-            }
-            // Release the camera here too: this path unmounts the screen, and
-            // the cleanup's captured reference may already be detached.
-            releaseCamera();
-            setIsScannerOpen(false);
-            choose(match.partyNumber);
-          },
-          () => undefined
-        );
-        await starting;
-        // Hold the element itself, not a lookup — after navigation the
-        // container is no longer findable by id.
-        video = document.getElementById(scannerId)?.querySelector("video") ?? null;
-        // The overlay closed while the camera was still warming up.
-        if (cancelled) {
-          await stopScanner();
-          return;
-        }
-        /*
-          The self-heal for the "second scan is black" phones: start() resolving
-          does NOT mean frames are flowing — when the previous scan's teardown
-          lost a race with navigation, the WebView hands out a stream that
-          stays black. So verify pixels actually arrive, and if they don't,
-          tear the camera down completely and start over once. By the second
-          attempt the old stream has been reclaimed and the preview lights up.
-        */
-        if (video && !(await waitForFrames(video, 1600))) {
-          await stopScanner();
-          if (cancelled || handled) return;
-          if (!retried) {
-            retried = true;
-            void startScanner();
-          } else {
-            setScannerMessage(labels.cameraBlackRetry);
-          }
-        }
-      } catch {
-        if (!cancelled) setScannerMessage(labels.cameraFailed);
-      }
-    }
-
-    void startScanner();
-    return () => {
-      cancelled = true;
-      releaseCamera();
-      void stopScanner();
-    };
-  }, [choose, isScannerOpen, scannerId]);
+    setIsScannerOpen(false);
+    choose(match.partyNumber);
+    return true;
+  }, [choose, labels.qrNotLinked]);
 
   const openScanner = useCallback(() => {
     setScannerMessage("");
-    setScannerSession((session) => session + 1);
     setIsScannerOpen(true);
   }, []);
 
@@ -411,7 +268,7 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
               <div><strong>{labels.scanShopQr}</strong><small>{labels.scanHoldSteady}</small></div>
               <button type="button" className="icon-button" onClick={() => setIsScannerOpen(false)} aria-label="Close scanner"><X size={20} /></button>
             </div>
-            <div id={scannerId} className="counter-qr-reader" />
+            <QrScanner onCode={onCode} onMessage={setScannerMessage} cameraFailedMessage={labels.cameraFailed} />
             {scannerMessage ? <p className="scanner-message">{scannerMessage}</p> : null}
             <button type="button" className="button secondary full-width" onClick={() => setIsScannerOpen(false)}>{labels.typeShopInstead}</button>
           </div>

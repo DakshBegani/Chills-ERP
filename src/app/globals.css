@@ -4943,11 +4943,10 @@ tr:last-child td {
 }
 
 /*
-  The scan window. Everything below forces html5-qrcode's injected markup
-  (video, canvas, its own dashboard and header strings) into this box instead of
-  letting it size itself from the camera stream.
+  The scan window. We render the <video> ourselves now, so this only has to
+  size the box — there is no library markup left to wrestle into place.
 */
-.counter-qr-reader {
+.qr-scanner-surface {
   position: relative;
   width: 100%;
   /* A plain pixel height, not `aspect-ratio` and not a viewport unit. Both of
@@ -4956,7 +4955,7 @@ tr:last-child td {
      camera stream — the long window.
      It is also the one part of the card allowed to shrink, so a short screen
      loses camera height rather than pushing the close button out of view. */
-  flex: 1 1 auto !important;
+  flex: 1 1 auto;
   height: 300px;
   min-height: 170px;
   max-height: 340px;
@@ -4965,40 +4964,33 @@ tr:last-child td {
   background: #111;
 }
 
-/* Taken out of the flow as well as sized: the stream can then never add its own
-   height to the box, whatever the browser makes of the rules above. */
-.counter-qr-reader video,
-.counter-qr-reader canvas {
-  position: absolute !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  min-height: 0 !important;
-  max-width: none !important;
-  max-height: 100% !important;
+/* Taken out of the flow as well as sized, so the stream can never add its own
+   height to the box whatever the WebView makes of the rules above. */
+.qr-scanner-surface video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
   object-fit: cover;
 }
 
-/* The library's own wrappers and scan-region box. */
-.counter-qr-reader > div,
-.counter-qr-reader [id$="__scan_region"] {
-  width: 100% !important;
-  height: 100% !important;
-  min-height: 0 !important;
-  padding: 0 !important;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* A soft pulse while the camera warms up, so a slow start does not look dead. */
+.qr-scanner-starting {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, #141414 30%, #232323 50%, #141414 70%);
+  background-size: 220% 100%;
+  animation: qr-scanner-warmup 1.1s linear infinite;
 }
 
-/* Its built-in chrome duplicates ours — the sheet already has a title,
-   a close button and a "type shop name instead" fallback. */
-.counter-qr-reader [id$="__dashboard"],
-.counter-qr-reader [id$="__header_message"],
-.counter-qr-reader [id$="__status_span"],
-.counter-qr-reader img[alt="Info icon"],
-.counter-qr-reader img[alt="Camera based scan"] {
-  display: none !important;
+@keyframes qr-scanner-warmup {
+  from { background-position: 180% 0; }
+  to { background-position: -40% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qr-scanner-starting { animation: none; }
 }
 
 /* The card is a flex column with its own gap; no stacked margins on top. */
