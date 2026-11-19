@@ -137,10 +137,22 @@ async function main() {
   // BOM so Excel reads the UTF-8 party names correctly.
   await writeFile(path.join(OUT_DIR, "parties-qr.csv"), `﻿${csv}`, "utf8");
 
-  // ── Printable label sheet ──
-  const labels = rows
-    .map(
-      (row) => `
+  // ── Printable label sheets, one per beat ──
+  //
+  // Sized 12.5in x 18.8in because that is the sheet the press runs; A4 meant
+  // re-cutting every batch. One file per beat (Dalli, BT1, …) so a beat can be
+  // printed on its own when a route changes, plus an all-beats file.
+  const byBeat = new Map<string, Row[]>();
+  for (const row of rows) {
+    const beat = row.routeCode || "UNASSIGNED";
+    byBeat.set(beat, [...(byBeat.get(beat) ?? []), row]);
+  }
+  const beats = [...byBeat.keys()].sort((a, b) => a.localeCompare(b, "en"));
+
+  const labelsFor = (list: Row[]) =>
+    list
+      .map(
+        (row) => `
       <figure class="label">
         <img src="${row.file}" alt="QR for ${escapeHtml(row.partyNumber)}" />
         <figcaption>
@@ -148,43 +160,71 @@ async function main() {
           <span>${escapeHtml(row.partyNumber)}${row.routeCode ? ` · ${escapeHtml(row.routeCode)}` : ""}</span>
         </figcaption>
       </figure>`
-    )
-    .join("");
+      )
+      .join("");
 
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8" />
-<title>Chills ERP · Counter QR stickers</title>
-<style>
-  @page { size: A4; margin: 10mm; }
+  const sheetCss = `
+  /* The press sheet. Declared in inches so the printer driver does not
+     re-scale it to a paper size we did not ask for. */
+  @page { size: 12.5in 18.8in; margin: 0.4in; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1A1A1A; }
-  .sheet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; }
+  /* 5 across fits the 12.5in width with the gaps and still leaves the QR big
+     enough to scan from a sticker in poor light. */
+  .sheet { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.22in; }
   .label {
-    margin: 0; padding: 4mm; border: 1px solid #E8E4DF; border-radius: 3mm;
-    display: grid; justify-items: center; gap: 2mm; break-inside: avoid;
+    margin: 0; padding: 0.12in; border: 1px solid #E8E4DF; border-radius: 0.08in;
+    display: grid; justify-items: center; gap: 0.06in; break-inside: avoid;
   }
-  .label img { width: 100%; max-width: 38mm; height: auto; display: block; }
-  figcaption { text-align: center; display: grid; gap: 1mm; }
-  figcaption strong { font-size: 10pt; line-height: 1.2; }
+  .label img { width: 100%; max-width: 1.75in; height: auto; display: block; }
+  figcaption { text-align: center; display: grid; gap: 0.03in; }
+  figcaption strong { font-size: 10pt; line-height: 1.15; }
   figcaption span { font-size: 8pt; color: #6B6B6B; }
-  .intro { padding: 0 0 5mm; }
-  .intro h1 { font-size: 14pt; margin: 0 0 2mm; }
-  .intro p { font-size: 9pt; color: #6B6B6B; margin: 0; }
-  @media print { .intro { display: none; } }
-</style></head>
-<body>
-  <div class="intro">
-    <h1>Counter QR stickers — ${rows.length} ${rows.length === 1 ? "counter" : "counters"}</h1>
-    <p>Print, cut, and stick one inside each shop. Scan from Enter Counter in the app.</p>
-  </div>
-  <div class="sheet">${labels}</div>
-</body></html>`;
+  h1 { font-size: 15pt; margin: 0 0 0.06in; }
+  .beat-head { padding: 0 0 0.18in; break-after: avoid; }
+  .beat-head p { font-size: 9pt; color: #6B6B6B; margin: 0; }
+  .beat-section { break-before: page; }
+  .beat-section:first-of-type { break-before: auto; }`;
+
+  const page = (title: string, bodyHtml: string) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<title>${escapeHtml(title)}</title>
+<style>${sheetCss}</style></head>
+<body>${bodyHtml}</body></html>`;
+
+  const SHEETS_DIR = path.join(OUT_DIR, "print-sheets");
+  await mkdir(SHEETS_DIR, { recursive: true });
+
+  for (const beat of beats) {
+    const list = byBeat.get(beat)!;
+    // Images live one level up from print-sheets/.
+    const html = page(
+      `Chills ERP · ${beat} counter QR`,
+      `<div class="beat-head"><h1>${escapeHtml(beat)} — ${list.length} ${list.length === 1 ? "counter" : "counters"}</h1>
+       <p>12.5in x 18.8in sheet. Print, cut, stick one inside each shop.</p></div>
+       <div class="sheet">${labelsFor(list).replaceAll('src="png/', 'src="../png/')}</div>`
+    );
+    await writeFile(path.join(SHEETS_DIR, `${safeName(beat)}.html`), html, "utf8");
+  }
+
+  // Every beat in one file, each starting on a fresh sheet.
+  const allSections = beats
+    .map((beat) => {
+      const list = byBeat.get(beat)!;
+      return `<section class="beat-section">
+        <div class="beat-head"><h1>${escapeHtml(beat)} — ${list.length} ${list.length === 1 ? "counter" : "counters"}</h1></div>
+        <div class="sheet">${labelsFor(list)}</div>
+      </section>`;
+    })
+    .join("");
+  const html = page(`Chills ERP · counter QR stickers, beat-wise`, allSections);
 
   await writeFile(path.join(OUT_DIR, "print-sheet.html"), html, "utf8");
 
   console.log(`Generated ${rows.length} QR code${rows.length === 1 ? "" : "s"} in qr-codes/`);
-  console.log("  png/              one image per counter");
-  console.log("  parties-qr.csv    index (opens in Excel)");
-  console.log("  print-sheet.html  printable label sheet");
+  console.log("  png/                  one image per counter");
+  console.log("  parties-qr.csv        index (opens in Excel)");
+  console.log("  print-sheet.html      every beat, each on a fresh 12.5x18.8in sheet");
+  console.log(`  print-sheets/<beat>.html   one file per beat (${beats.length} beats)`);
   console.log(`\nEach QR encodes the bare party number, e.g. ${rows[0].partyNumber}`);
 }
 

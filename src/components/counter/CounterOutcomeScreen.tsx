@@ -2,14 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
-import { useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, Store, XCircle } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, CheckCircle2, Store, Wallet, XCircle } from "lucide-react";
 import { useActiveRole } from "@/components/AppProviders";
 import { useConfirm } from "@/components/Confirmation";
 import { readFlowParty, type FlowMode } from "@/components/catalog/CatalogFlow";
 import { noOrderReasons, type NoOrderReason } from "@/lib/counter-visits";
 import { saveCounterVisit } from "@/lib/use-counter-day";
 import { useMasterData } from "@/lib/use-master-data";
+import { useLabels } from "@/lib/use-labels";
+import { upiAccounts } from "@/lib/content";
+import { createId } from "@/lib/id";
 
 /** Marketing collects orders for later delivery; delivery sells off the van. */
 function flowModeForRole(role: string): FlowMode {
@@ -26,16 +29,38 @@ export function CounterOutcomeScreen() {
   const confirm = useConfirm();
   const { role } = useActiveRole();
   const { parties } = useMasterData();
+  const labels = useLabels();
   const mode = flowModeForRole(role);
 
   const partyNumber = useMemo(() => readFlowParty(mode), [mode]);
   const party = parties.find((item) => item.partyNumber === partyNumber);
 
-  const [step, setStep] = useState<"choose" | "reason">("choose");
+  const [step, setStep] = useState<"choose" | "reason" | "payment">("choose");
+  // What this counter owes, so earlier dues can be collected with no order today.
+  const [balance, setBalance] = useState<number | null>(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMode, setPayMode] = useState<"Cash" | "UPI">("Cash");
+  const [payAccount, setPayAccount] = useState<string>(upiAccounts[0]);
+  const [payReference, setPayReference] = useState("");
+  const [paymentId] = useState(() => createId("payment"));
   const [reason, setReason] = useState<NoOrderReason | "">("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    if (!partyNumber) return;
+    let cancelled = false;
+    fetch(`/api/parties/${encodeURIComponent(partyNumber)}/balance`, { cache: "no-store", credentials: "same-origin" })
+      .then(async (response) => (response.ok ? ((await response.json()) as { data: { balance: number } }).data.balance : null))
+      .then((value) => {
+        if (!cancelled && value != null) setBalance(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [partyNumber]);
 
   // A direct visit to this URL without a chosen counter goes back to the picker.
   if (!partyNumber) {
@@ -77,6 +102,46 @@ export function CounterOutcomeScreen() {
     }
   }
 
+  async function saveOldPayment() {
+    const amount = Number(payAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setMessage(labels.enterAmount);
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/payments", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          partyNumber,
+          amount,
+          mode: payMode,
+          account: payMode === "UPI" ? payAccount : undefined,
+          referenceNumber: payMode === "UPI" ? payReference || undefined : undefined,
+          paymentId
+        })
+      });
+      const payload = (await response.json().catch(() => ({}))) as { data?: { message?: string }; message?: string };
+      if (!response.ok) throw new Error(payload.data?.message ?? payload.message ?? "Could not record the payment.");
+      // The visit still belongs in the day: money came in, no order did.
+      await saveCounterVisit({
+        partyNumber,
+        partyName: party?.name ?? partyNumber,
+        outcome: "NO_ORDER",
+        noOrderReason: "PAYMENT_PENDING",
+        noOrderNote: `Old balance collected: ${amount}`
+      }).catch(() => undefined);
+      confirm(labels.paymentRecorded, labels.received(`₹${amount.toLocaleString("en-IN")}`));
+      router.replace("/counter" as Route);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not record the payment.");
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="flow-screen counter-outcome">
       <div className="counter-outcome-head">
@@ -85,6 +150,9 @@ export function CounterOutcomeScreen() {
           <small>Counter</small>
           <strong>{party?.name ?? partyNumber}</strong>
           {party ? <small className="muted">{party.partyNumber}{party.routeCode ? ` · ${party.routeCode}` : ""}</small> : null}
+          {balance != null && balance > 0 ? (
+            <small className="counter-balance-due">{labels.oldBalance}: ₹{balance.toLocaleString("en-IN")}</small>
+          ) : null}
         </div>
       </div>
 
@@ -104,6 +172,20 @@ export function CounterOutcomeScreen() {
             </div>
           </button>
 
+          {balance != null && balance > 0 ? (
+            <button
+              type="button"
+              className="counter-choice is-payment"
+              onClick={() => { setPayAmount(String(balance)); setStep("payment"); }}
+            >
+              <span><Wallet size={24} aria-hidden="true" /></span>
+              <div>
+                <strong>{labels.collectOldPayment}</strong>
+                <small>{labels.collectOldPaymentHint}</small>
+              </div>
+            </button>
+          ) : null}
+
           <button type="button" className="counter-choice is-no" onClick={() => setStep("reason")}>
             <span><XCircle size={24} aria-hidden="true" /></span>
             <div>
@@ -114,6 +196,67 @@ export function CounterOutcomeScreen() {
 
           <button type="button" className="text-button counter-outcome-back" onClick={() => router.replace("/counter" as Route)}>
             <ArrowLeft size={15} aria-hidden="true" /> Choose a different counter
+          </button>
+        </>
+      ) : step === "payment" ? (
+        <>
+          <p className="counter-outcome-question">{labels.collectOldPayment}</p>
+
+          <div className="payment-modes" role="radiogroup" aria-label={labels.collectOldPayment}>
+            {(["Cash", "UPI"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                role="radio"
+                aria-checked={payMode === item}
+                className={payMode === item ? "active" : undefined}
+                onClick={() => { setPayMode(item); setMessage(""); }}
+              >
+                {item === "Cash" ? labels.cash : labels.upi}
+              </button>
+            ))}
+          </div>
+
+          <label className="field">
+            <span>{labels.amountReceived}</span>
+            <input
+              value={payAmount}
+              onChange={(event) => { setPayAmount(event.target.value.replace(/[^\d.]/g, "")); setMessage(""); }}
+              inputMode="decimal"
+              disabled={busy}
+            />
+          </label>
+
+          {payMode === "UPI" ? (
+            <>
+              <div className="payment-modes accounts" role="radiogroup" aria-label={labels.upi}>
+                {upiAccounts.map((item) => (
+                  <button key={item} type="button" role="radio" aria-checked={payAccount === item} className={payAccount === item ? "active" : undefined} onClick={() => setPayAccount(item)}>
+                    {item}
+                  </button>
+                ))}
+              </div>
+              <label className="field">
+                <span>{labels.utrLast4}</span>
+                <input
+                  value={payReference}
+                  onChange={(event) => setPayReference(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                  inputMode="numeric"
+                  maxLength={4}
+                  disabled={busy}
+                />
+              </label>
+            </>
+          ) : null}
+
+          {message ? <div className="warning">{message}</div> : null}
+
+          <button type="button" className="button primary full-width" onClick={() => void saveOldPayment()} disabled={busy}>
+            {busy ? labels.saving : labels.paymentRecorded}
+          </button>
+
+          <button type="button" className="text-button counter-outcome-back" onClick={() => setStep("choose")} disabled={busy}>
+            <ArrowLeft size={15} aria-hidden="true" /> {labels.back}
           </button>
         </>
       ) : (

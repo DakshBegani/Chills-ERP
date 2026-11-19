@@ -61,6 +61,37 @@ export function clearFlowDraft(mode: FlowMode) {
   writeDraft(mode, { partyNumber: "", quantities: {} });
 }
 
+
+/*
+ * The counters this phone used most recently.
+ *
+ * An empty search used to list every party, which on 1400+ counters is a wall
+ * of names nobody scrolls — and in reverse-alphabetical order, so it opened on
+ * the Z's. Field staff revisit the same few shops, so the resting state is now
+ * their last five.
+ */
+const RECENT_KEY = "chills.recentCounters";
+const RECENT_LIMIT = 5;
+
+function readRecentCounters(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_KEY);
+    const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, RECENT_LIMIT) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberCounter(partyNumber: string) {
+  try {
+    const next = [partyNumber, ...readRecentCounters().filter((item) => item !== partyNumber)].slice(0, RECENT_LIMIT);
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // A forgotten shortcut list is not worth failing an order over.
+  }
+}
+
 /** The counter currently selected in the flow, for screens outside the catalogue. */
 export function readFlowParty(mode: FlowMode) {
   if (typeof window === "undefined") return "";
@@ -187,7 +218,15 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   const [search, setSearch] = useState("");
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [scannerMessage, setScannerMessage] = useState("");
-  const partyOptions = useMemo(() => rankedPartyOptions(parties, search, 30), [parties, search]);
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => setRecent(readRecentCounters()), []);
+  const isSearching = search.trim().length > 0;
+  // Resting state is the last few counters; typing searches all of them.
+  const partyOptions = useMemo(() => {
+    if (isSearching) return rankedPartyOptions(parties, search, 30);
+    const byNumber = new Map(parties.map((party) => [party.partyNumber, party]));
+    return recent.map((partyNumber) => byNumber.get(partyNumber)).filter((party): party is NonNullable<typeof party> => Boolean(party));
+  }, [isSearching, parties, recent, search]);
   const currentParty = parties.find((party) => party.partyNumber === draft.partyNumber);
   const itemCount = Object.values(draft.quantities).filter((value) => value > 0).length;
 
@@ -195,6 +234,7 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
     const current = readDraft(mode);
     // A different shop starts with an empty cart.
     update({ partyNumber, quantities: current.partyNumber === partyNumber ? current.quantities : {} });
+    rememberCounter(partyNumber);
     router.push((nextHref ?? paths[mode].categories) as Route);
   }, [mode, nextHref, router, update]);
 
@@ -248,6 +288,8 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
         {search ? <button type="button" onClick={() => setSearch("")} aria-label="Clear search"><X size={16} /></button> : null}
       </div>
 
+      {!isSearching && partyOptions.length ? <p className="party-list-caption">{labels.recentCounters}</p> : null}
+
       <div className="party-result-list">
         {isLoading && !parties.length ? <div className="table-empty">{labels.loadingShops}</div> : null}
         {partyOptions.map((party) => (
@@ -256,8 +298,18 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
             <span>{[party.routeCode, party.phone].filter(Boolean).join(" · ") || party.partyNumber}</span>
           </button>
         ))}
-        {!isLoading && !partyOptions.length ? <div className="table-empty">{labels.noShopMatch(search)}</div> : null}
+        {!isLoading && isSearching && !partyOptions.length ? <div className="table-empty">{labels.noShopMatch(search)}</div> : null}
+        {!isLoading && !isSearching && !partyOptions.length ? <div className="table-empty">{labels.searchToSeeMore}</div> : null}
       </div>
+
+      {/*
+        A shop that is not in the master at all — a new one, or one the team
+        just approached. Sits below the list so it is found by scrolling past
+        the counters, not mistaken for one of them.
+      */}
+      <button type="button" className="add-counter-link" onClick={() => router.push("/counter/new" as Route)}>
+        {labels.addNewCounter}
+      </button>
 
       {isScannerOpen ? (
         <Overlay>

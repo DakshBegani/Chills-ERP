@@ -586,6 +586,40 @@ model AuditLog {
 }
 
 // ---------------------------------------------------------------------------
+// Marketing funnel
+//
+// A counter the marketing team has approached but which is not a customer yet
+// — a new shop, or one that has so far declined. Deliberately NOT a Party:
+// parties are created in the factory's own master by the office, and a lead
+// that never converts must never turn into a billable account by accident.
+// Mirrored to the factory's tbl_prospect_master, which is where follow-ups and
+// conversion are tracked (converted_party_id links to the real party).
+// ---------------------------------------------------------------------------
+
+model Prospect {
+  id           String   @id @default(cuid())
+  /// Shop name, as the marketing person wrote it down.
+  name         String
+  ownerName    String?
+  phone        String?
+  /// Beat the shop sits in, when the employee knows it.
+  beatCode     String?
+  notes        String?  @db.Text
+  /// WARM | HOT | COLD — the factory's own lead vocabulary.
+  leadStatus   String   @default("WARM")
+  /// Who walked in, denormalised so the row stays readable after staff changes.
+  capturedByUsername String
+  capturedByName     String
+  visitDate    DateTime @db.Date
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([visitDate])
+  @@index([capturedByUsername, visitDate])
+  @@map("prospects")
+}
+
+// ---------------------------------------------------------------------------
 // Factory synchronisation
 //
 // The factory keeps its own PostgreSQL database (tbl_order_header,

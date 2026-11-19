@@ -42,7 +42,7 @@ import { invalidateCache } from "@/lib/server-cache";
  * to 'Factory' — which is also how the pull avoids re-importing its own work.
  */
 
-export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD";
+export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" | "PROSPECT";
 
 const ENTRY_SOURCE_APP = "Application";
 const SOURCE_MODULE_APP = "APP";
@@ -164,7 +164,29 @@ async function runJob(kind: FactorySyncKind, appId: string, existingRef: string 
   if (kind === "ORDER") return syncOrder(appId, existingRef);
   if (kind === "INVOICE") return syncInvoice(appId, existingRef);
   if (kind === "VEHICLE_LOAD") return syncVehicleLoad(appId, existingRef);
+  if (kind === "PROSPECT") return syncProspect(appId, existingRef);
   return syncPayment(appId, existingRef);
+}
+
+/* ------------------------------------------------------------------ */
+/* PROSPECT → tbl_prospect_master (the marketing funnel)                */
+/* ------------------------------------------------------------------ */
+
+async function syncProspect(prospectId: string, existingRef: string | null) {
+  if (existingRef) return existingRef;
+
+  const prospect = await prisma.prospect.findUnique({ where: { id: prospectId } });
+  if (!prospect) throw new Error("Prospect no longer exists in the app database.");
+
+  const factory = factoryDb();
+  const [row] = await factory.$queryRaw<{ prospect_id: number }[]>`
+    INSERT INTO tbl_prospect_master
+      (party_name, contact_name, primary_contact, exec_name, beat_code, interest_notes, first_visit_date, lead_status)
+    VALUES (${prospect.name}, ${prospect.ownerName}, ${prospect.phone}, ${prospect.capturedByName},
+            ${prospect.beatCode}, ${prospect.notes}, ${prospect.visitDate.toISOString().slice(0, 10)}::date, ${prospect.leadStatus})
+    RETURNING prospect_id
+  `;
+  return String(row.prospect_id);
 }
 
 function itemNameFor(sku: string, printName: string) {

@@ -6906,6 +6906,43 @@ tr:last-child td {
 
 .password-toggle:active { color: var(--ink); }
 
+/* ---- Counter picker: recent list and "add new counter" ------------------- */
+.party-list-caption {
+  margin: 0 2px -4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Below the counter list on purpose, so it is reached by scrolling past the
+   shops rather than being mistaken for one of them. */
+.add-counter-link {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 10px 2px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 14.5px;
+  font-weight: 800;
+}
+
+/* What the counter owes, on the outcome screen's header. */
+.counter-balance-due {
+  display: block;
+  margin-top: 2px;
+  color: var(--danger, #B3261E);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.counter-choice.is-payment span {
+  background: rgba(184, 134, 11, 0.12);
+  color: var(--accent);
+}
+
 /* ---- Language switch (Settings) ------------------------------------------ */
 .language-panel .section-toolbar h2 {
   display: inline-flex;

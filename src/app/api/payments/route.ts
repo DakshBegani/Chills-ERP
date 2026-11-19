@@ -2,11 +2,14 @@ import { NextRequest } from "next/server";
 import { jsonData, jsonError } from "@/lib/api-response";
 import { requirePermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
-import { recordPayment } from "@/lib/erp-ops";
+import { recordPartyPayment, recordPayment } from "@/lib/erp-ops";
 import { PaymentMode } from "@/lib/local-erp";
 
 type PaymentBody = {
-  invoiceId: string;
+  /** Omitted for an on-account payment; `partyNumber` is then required. */
+  invoiceId?: string;
+  /** Collecting older dues at the counter, with no bill today. */
+  partyNumber?: string;
   amount: number;
   mode: PaymentMode;
   referenceNumber?: string;
@@ -62,12 +65,21 @@ async function handleGet(request: NextRequest) {
   );
 }
 
-/** Records one payment against an invoice (append-only). */
+/**
+ * Records one payment (append-only), either against a bill or on account.
+ *
+ * Field staff collect at the counter, so this is gated on invoices:create
+ * rather than payments:manage — the latter is the owner's Payments screen.
+ */
 export async function POST(request: NextRequest) {
   try {
-    await requirePermission(request, "payments:manage");
+    await requirePermission(request, "invoices:create");
     const body = (await request.json()) as PaymentBody;
-    return jsonData(await recordPayment(body));
+    if (!body.invoiceId) {
+      if (!body.partyNumber) return jsonData({ message: "Choose a bill or a counter." }, { status: 400 });
+      return jsonData(await recordPartyPayment({ ...body, partyNumber: body.partyNumber }));
+    }
+    return jsonData(await recordPayment({ ...body, invoiceId: body.invoiceId }));
   } catch (error) {
     return jsonError(error);
   }

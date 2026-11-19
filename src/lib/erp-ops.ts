@@ -329,6 +329,54 @@ const paymentModeMap: Record<PaymentMode, PrismaPaymentMode> = {
   Other: PrismaPaymentMode.OTHER
 };
 
+/**
+ * Money taken against a counter's older dues, with no bill today — the shop
+ * clearing earlier balance. Recorded against the party rather than an invoice,
+ * so it reduces what partyOutstanding() reports without pretending to settle
+ * any particular bill.
+ */
+export async function recordPartyPayment(input: {
+  partyNumber: string;
+  amount: number;
+  mode: PaymentMode;
+  account?: string;
+  referenceNumber?: string;
+  notes?: string;
+  paymentId?: string;
+}) {
+  const userId = await getDefaultUserId();
+  const amount = roundMoney(Math.max(0, Number(input.amount) || 0));
+  if (amount <= 0) throw new BusinessRuleError("Enter a valid amount.", 400);
+
+  const paymentId = await prisma.$transaction(async (tx) => {
+    const party = await tx.party.findUnique({ where: { partyNumber: input.partyNumber }, select: { id: true } });
+    if (!party) throw new BusinessRuleError("Counter not found.", 404);
+    if (input.paymentId && (await tx.payment.findUnique({ where: { id: input.paymentId }, select: { id: true } }))) {
+      return input.paymentId; // retry of a payment that was already saved
+    }
+    const payment = await tx.payment.create({
+      data: {
+        id: input.paymentId || createId("payment"),
+        partyId: party.id,
+        // No invoiceId on purpose: this is on account, not against one bill.
+        amount,
+        paymentMode: paymentModeMap[input.mode] ?? PrismaPaymentMode.CASH,
+        account: input.account || null,
+        referenceNumber: input.referenceNumber || null,
+        notes: input.notes || "Old balance collected at the counter",
+        collectedByUserId: userId
+      },
+      select: { id: true }
+    });
+    await queueFactorySync(tx, "PAYMENT", payment.id);
+    return payment.id;
+  }, writeTransactionOptions);
+
+  invalidateCache("erp:invoices", "erp:bootstrap");
+  void flushFactorySync().catch(() => undefined);
+  return { paymentId, amount };
+}
+
 /** Append-only payment: inserts one row and recomputes the invoice totals. Never rewrites the invoice. */
 export async function recordPayment(input: { invoiceId: string; amount: number; mode: PaymentMode; account?: string; referenceNumber?: string; notes?: string; paymentId?: string }) {
   const userId = await getDefaultUserId();

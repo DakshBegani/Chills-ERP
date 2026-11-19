@@ -128,6 +128,30 @@ const en = {
   showPassword: "Show password",
   hidePassword: "Hide password",
 
+  // New counter (marketing funnel)
+  addNewCounter: "+ Add new counter",
+  newCounterTitle: "New counter",
+  newCounterHint: "A shop that is not a customer yet. The office opens the real account later.",
+  counterName: "Counter name",
+  counterOwnerName: "Owner name",
+  counterPhone: "Phone number",
+  counterNotes: "Notes (optional)",
+  counterNotesHint: "e.g. has a freezer, wants to start next week",
+  saveCounter: "Save counter",
+  counterSaved: "New counter saved",
+  counterSavedDetail: "Sent to the office to follow up",
+  enterCounterName: "Enter the counter name.",
+  recentCounters: "Recently used",
+  searchToSeeMore: "Type to search all counters",
+
+  // Old balance at a counter
+  oldBalance: "Old balance",
+  collectOldPayment: "Collect old payment",
+  collectOldPaymentHint: "Shop is paying earlier dues, no order today",
+  amountReceived: "Amount received",
+  noBalance: "Nothing pending for this counter",
+  enterAmount: "Enter the amount received.",
+
   // Settings
   settingsTitle: "Settings",
   languageSection: "Language",
@@ -261,6 +285,30 @@ const hi: Labels = {
   signingIn: "साइन इन हो रहा है…",
   showPassword: "पासवर्ड दिखाएँ",
   hidePassword: "पासवर्ड छिपाएँ",
+
+  // New counter (marketing funnel)
+  addNewCounter: "+ नया काउंटर जोड़ें",
+  newCounterTitle: "नया काउंटर",
+  newCounterHint: "जो दुकान अभी कस्टमर नहीं है। असली अकाउंट ऑफिस बाद में खोलेगा।",
+  counterName: "काउंटर का नाम",
+  counterOwnerName: "मालिक का नाम",
+  counterPhone: "फोन नंबर",
+  counterNotes: "नोट (ज़रूरी नहीं)",
+  counterNotesHint: "जैसे फ्रीज़र है, अगले हफ़्ते शुरू करना चाहते हैं",
+  saveCounter: "काउंटर सेव करें",
+  counterSaved: "नया काउंटर सेव हो गया",
+  counterSavedDetail: "ऑफिस को फॉलो-अप के लिए भेज दिया",
+  enterCounterName: "काउंटर का नाम लिखें।",
+  recentCounters: "हाल में इस्तेमाल किए",
+  searchToSeeMore: "सभी काउंटर खोजने के लिए टाइप करें",
+
+  // Old balance at a counter
+  oldBalance: "पुराना बाकी",
+  collectOldPayment: "पुराना पेमेंट लें",
+  collectOldPaymentHint: "दुकान पुराना बाकी दे रही है, आज ऑर्डर नहीं",
+  amountReceived: "मिली रकम",
+  noBalance: "इस काउंटर का कुछ बाकी नहीं है",
+  enterAmount: "मिली रकम लिखें।",
 
   // Settings
   settingsTitle: "सेटिंग",
