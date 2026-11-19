@@ -73,12 +73,15 @@ async function handleGet(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    await requirePermission(request, "invoices:create");
     const body = (await request.json()) as PaymentBody;
     if (!body.invoiceId) {
+      // Collecting older dues: marketing does this too, so it needs only
+      // payments:collect, not the billing permission.
+      await requirePermission(request, "payments:collect");
       if (!body.partyNumber) return jsonData({ message: "Choose a bill or a counter." }, { status: 400 });
       return jsonData(await recordPartyPayment({ ...body, partyNumber: body.partyNumber }));
     }
+    await requirePermission(request, "invoices:create");
     return jsonData(await recordPayment({ ...body, invoiceId: body.invoiceId }));
   } catch (error) {
     return jsonError(error);

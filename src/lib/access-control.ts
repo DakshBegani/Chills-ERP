@@ -15,6 +15,10 @@ export type Permission =
   | "invoices:create"
   | "invoices:read"
   | "payments:manage"
+  // Taking money at a counter against what the party owes. Narrower than
+  // payments:manage (the owner's Payments screen) and separate from
+  // invoices:create, because marketing collects old dues but never bills.
+  | "payments:collect"
   | "ledger:read"
   | "returns:manage"
   | "stock:manage"
@@ -34,6 +38,7 @@ const rolePermissions: Record<RoleCode, Permission[]> = {
     "invoices:create",
     "invoices:read",
     "payments:manage",
+    "payments:collect",
     "ledger:read",
     "returns:manage",
     "stock:manage",
@@ -56,12 +61,14 @@ const rolePermissions: Record<RoleCode, Permission[]> = {
     "invoices:create",
     "invoices:read",
     "payments:manage",
+    "payments:collect",
     "stock:manage",
     "reports:read"
   ],
   MARKETING: [
     "dashboard:read",
     "orders:manage",
+    "payments:collect",
     "reports:read"
   ]
 };

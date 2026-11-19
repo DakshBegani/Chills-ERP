@@ -15,7 +15,7 @@ type Params = { params: Promise<{ partyNumber: string }> };
  */
 export async function GET(request: NextRequest, { params }: Params) {
   try {
-    await requirePermission(request, "invoices:create");
+    await requirePermission(request, "payments:collect");
     const { partyNumber } = await params;
     const party = await prisma.party.findUnique({
       where: { partyNumber: decodeURIComponent(partyNumber) },
