@@ -44,7 +44,16 @@ import { invalidateCache } from "@/lib/server-cache";
 
 export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" | "PROSPECT";
 
-const ENTRY_SOURCE_APP = "Application";
+/*
+ * Which system wrote the row — NOT where stock moved and NOT the accounting
+ * branch; those are dispatch_location and location_id. The factory's Access
+ * front end writes "Access_ERP" in the same column.
+ *
+ * Rows written before this was agreed say "Application"; both values mean the
+ * app, which is why the Factory->app pull excludes each of them.
+ */
+const ENTRY_SOURCE_APP = "Mobile_PoS";
+const ENTRY_SOURCE_APP_LEGACY = "Application";
 const SOURCE_MODULE_APP = "APP";
 const FACTORY_LOCATION = process.env.FACTORY_LOCATION_ID?.trim() || "Factory";
 const STATUS_COMPLETED = "DeliveryAccountsCompleted";
@@ -307,7 +316,7 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
         WHERE order_no = ${orderNo}
       `;
       // Billed quantities are the truth (partial delivery edits what was ordered).
-      await ftx.$executeRaw`DELETE FROM tbl_order_details WHERE order_no = ${orderNo} AND entry_source = ${ENTRY_SOURCE_APP}`;
+      await ftx.$executeRaw`DELETE FROM tbl_order_details WHERE order_no = ${orderNo} AND entry_source IN (${ENTRY_SOURCE_APP}, ${ENTRY_SOURCE_APP_LEGACY})`;
       await insertOrderDetails(ftx, orderNo, lines);
     } else {
       // Bill without a mirrored order (e.g. pre-integration order): write the
@@ -350,7 +359,9 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
   if (existingRef) return existingRef;
 
   const factory = factoryDb();
-  const details = payment.invoice?.invoiceNumber ?? "On account";
+  // A bill identifies itself by its number; a collection against older dues
+  // carries the receipt the shop was given.
+  const details = payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? "On account";
   const debitAccount = paymentDebitAccount(payment.paymentMode, payment.account);
 
   // Belt and braces for a job whose ref was lost: same bill, same account and
@@ -460,7 +471,7 @@ async function pullFactoryCartOrders() {
     JOIN tbl_order_details d ON d.order_no = h.order_no
     WHERE h.order_no > ${floor}
       AND h.status IN (${STATUS_RECEIVED}, ${STATUS_COMPLETED})
-      AND COALESCE(h.entry_source, 'Factory') <> ${ENTRY_SOURCE_APP}
+      AND COALESCE(h.entry_source, 'Factory') NOT IN (${ENTRY_SOURCE_APP}, ${ENTRY_SOURCE_APP_LEGACY})
       AND (LOWER(TRIM(h.party_name)) = ANY(${cartNames}) OR LOWER(TRIM(COALESCE(h.dispatch_location, ''))) = ANY(${cartNames}))
     ORDER BY h.order_no
   `;

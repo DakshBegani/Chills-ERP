@@ -452,6 +452,10 @@ model Payment {
   invoiceId         String?
   invoice           Invoice?           @relation(fields: [invoiceId], references: [id])
   paymentDate       DateTime           @default(now())
+  /// RCP-YYYY-NNNN, issued for money collected against a counter's older dues
+  /// (no bill of its own). Null for payments made against an invoice, which
+  /// are identified by that invoice number.
+  receiptNumber     String?            @unique
   amount            Decimal            @db.Decimal(12, 2)
   paymentMode       PaymentMode
   referenceNumber   String?
@@ -605,8 +609,11 @@ model Prospect {
   /// Beat the shop sits in, when the employee knows it.
   beatCode     String?
   notes        String?  @db.Text
-  /// WARM | HOT | COLD — the factory's own lead vocabulary.
+  /// HOT | WARM | COLD — the factory's own lead vocabulary.
   leadStatus   String   @default("WARM")
+  /// Shopfront photo, compressed to a data URL on the phone. Kept here rather
+  /// than in the factory table, which has no column for it.
+  photoData    String?  @db.Text
   /// Who walked in, denormalised so the row stays readable after staff changes.
   capturedByUsername String
   capturedByName     String

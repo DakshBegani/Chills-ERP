@@ -15,7 +15,9 @@ export async function GET(request: NextRequest) {
     const prospects = await prisma.prospect.findMany({
       where: isFieldProfile ? { capturedByUsername: session.username } : {},
       orderBy: { createdAt: "desc" },
-      take: 100
+      take: 100,
+      // The photo is heavy and no list screen shows it.
+      omit: { photoData: true }
     });
     return jsonData(prospects);
   } catch (error) {
@@ -40,10 +42,16 @@ export async function POST(request: NextRequest) {
       phone?: string;
       beatCode?: string;
       notes?: string;
+      leadStatus?: string;
+      photoData?: string;
     };
 
     const name = body.name?.trim();
     if (!name) return jsonData({ message: "Enter the counter name." }, { status: 400 });
+
+    // Only the three the factory's funnel understands; anything else is WARM.
+    const leadStatus = ["HOT", "WARM", "COLD"].includes(body.leadStatus ?? "") ? body.leadStatus! : "WARM";
+    const photoData = body.photoData?.startsWith("data:image/") && body.photoData.length <= 1_500_000 ? body.photoData : null;
 
     const phone = body.phone?.replace(/\D/g, "").slice(0, 15) || null;
     if (phone && phone.length < 10) {
@@ -58,6 +66,8 @@ export async function POST(request: NextRequest) {
           phone,
           beatCode: body.beatCode?.trim() || null,
           notes: body.notes?.trim() || null,
+          leadStatus,
+          photoData,
           capturedByUsername: session.username,
           capturedByName: session.displayName,
           visitDate: new Date(`${localDateKey()}T00:00:00.000Z`)
@@ -68,7 +78,9 @@ export async function POST(request: NextRequest) {
     });
 
     void flushFactorySync().catch(() => undefined);
-    return jsonData(saved, { status: 201 });
+    // Echo everything except the photo, which the caller already holds.
+    const { photoData: _photo, ...withoutPhoto } = saved;
+    return jsonData(withoutPhoto, { status: 201 });
   } catch (error) {
     return jsonError(error);
   }

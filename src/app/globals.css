@@ -6943,6 +6943,84 @@ tr:last-child td {
   color: var(--accent);
 }
 
+/* ---- Prospect: how interested, and the shopfront photo ------------------- */
+.lead-status-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lead-status-field legend {
+  padding: 0 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lead-status-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lead-status-option {
+  display: grid;
+  gap: 2px;
+  padding: 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+}
+
+.lead-status-option strong { font-size: 14.5px; font-weight: 800; }
+.lead-status-option small { color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1.25; }
+
+/* Warm/cold read faster with a colour than with text alone. */
+.lead-status-option.active.is-hot { border-color: #C2410C; box-shadow: inset 0 0 0 1px #C2410C; }
+.lead-status-option.active.is-warm { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.lead-status-option.active.is-cold { border-color: #0E7490; box-shadow: inset 0 0 0 1px #0E7490; }
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.prospect-photo {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #111;
+}
+
+.prospect-photo img {
+  display: block;
+  width: 100%;
+  max-height: 190px;
+  object-fit: cover;
+}
+
+.prospect-photo em {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+}
+
 /* ---- Language switch (Settings) ------------------------------------------ */
 .language-panel .section-toolbar h2 {
   display: inline-flex;

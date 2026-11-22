@@ -124,17 +124,21 @@ export function CounterOutcomeScreen() {
           paymentId
         })
       });
-      const payload = (await response.json().catch(() => ({}))) as { data?: { message?: string }; message?: string };
+      const payload = (await response.json().catch(() => ({}))) as { data?: { message?: string; receiptNumber?: string }; message?: string };
       if (!response.ok) throw new Error(payload.data?.message ?? payload.message ?? "Could not record the payment.");
+      const receiptNumber = payload.data?.receiptNumber;
       // The visit still belongs in the day: money came in, no order did.
       await saveCounterVisit({
         partyNumber,
         partyName: party?.name ?? partyNumber,
         outcome: "NO_ORDER",
         noOrderReason: "PAYMENT_PENDING",
-        noOrderNote: `Old balance collected: ${amount}`
+        noOrderNote: `Old balance collected: ${amount}${receiptNumber ? ` (${receiptNumber})` : ""}`
       }).catch(() => undefined);
-      confirm(labels.paymentRecorded, labels.received(`₹${amount.toLocaleString("en-IN")}`));
+      confirm(
+        labels.paymentRecorded,
+        `${labels.received(`₹${amount.toLocaleString("en-IN")}`)}${receiptNumber ? ` · ${labels.receiptNo} ${receiptNumber}` : ""}`
+      );
       router.replace("/counter" as Route);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not record the payment.");

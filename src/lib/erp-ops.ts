@@ -88,6 +88,24 @@ async function allocateInvoiceNumber(tx: Prisma.TransactionClient, vehicleNumber
   return `${prefix}${String((row?.last ?? 0) + 1).padStart(3, "0")}`;
 }
 
+/**
+ * RCP-YYYY-NNNN for money taken against older dues. Bills identify themselves
+ * by their bill number; a collection with no bill needs its own identifier so
+ * the shop has something to hold and the office something to match against.
+ * Allocated under an advisory lock, so two phones cannot issue the same one.
+ */
+async function allocateReceiptNumber(tx: Prisma.TransactionClient, date = new Date()) {
+  const year = new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIME_ZONE, year: "numeric" }).format(date);
+  const prefix = `RCP-${year}-`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${prefix}))`;
+  const [row] = await tx.$queryRaw<{ last: number | null }[]>`
+    SELECT MAX(NULLIF(regexp_replace(substr("receiptNumber", ${prefix.length + 1}::int), '\\D', '', 'g'), '')::int) AS last
+    FROM "payments"
+    WHERE "receiptNumber" LIKE ${prefix + "%"}
+  `;
+  return `${prefix}${String((row?.last ?? 0) + 1).padStart(4, "0")}`;
+}
+
 type LockedStockRow = { id: string; productId: string; quantityBoxes: number };
 
 async function lockVehicleStock(tx: Prisma.TransactionClient, vehicleId: string) {
@@ -348,17 +366,21 @@ export async function recordPartyPayment(input: {
   const amount = roundMoney(Math.max(0, Number(input.amount) || 0));
   if (amount <= 0) throw new BusinessRuleError("Enter a valid amount.", 400);
 
-  const paymentId = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const party = await tx.party.findUnique({ where: { partyNumber: input.partyNumber }, select: { id: true } });
     if (!party) throw new BusinessRuleError("Counter not found.", 404);
-    if (input.paymentId && (await tx.payment.findUnique({ where: { id: input.paymentId }, select: { id: true } }))) {
-      return input.paymentId; // retry of a payment that was already saved
+    if (input.paymentId) {
+      const existing = await tx.payment.findUnique({ where: { id: input.paymentId }, select: { id: true, receiptNumber: true } });
+      // A retry must hand back the receipt already issued, never a second one.
+      if (existing) return { paymentId: existing.id, receiptNumber: existing.receiptNumber ?? "" };
     }
+    const receiptNumber = await allocateReceiptNumber(tx);
     const payment = await tx.payment.create({
       data: {
         id: input.paymentId || createId("payment"),
         partyId: party.id,
         // No invoiceId on purpose: this is on account, not against one bill.
+        receiptNumber,
         amount,
         paymentMode: paymentModeMap[input.mode] ?? PrismaPaymentMode.CASH,
         account: input.account || null,
@@ -369,12 +391,12 @@ export async function recordPartyPayment(input: {
       select: { id: true }
     });
     await queueFactorySync(tx, "PAYMENT", payment.id);
-    return payment.id;
+    return { paymentId: payment.id, receiptNumber };
   }, writeTransactionOptions);
 
   invalidateCache("erp:invoices", "erp:bootstrap");
   void flushFactorySync().catch(() => undefined);
-  return { paymentId, amount };
+  return { ...result, amount };
 }
 
 /** Append-only payment: inserts one row and recomputes the invoice totals. Never rewrites the invoice. */
