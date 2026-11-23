@@ -32,7 +32,6 @@ type ErpStore = {
   setInvoices: (invoices: LocalInvoice[]) => void;
   saveOrder: (order: LocalOrder) => Promise<LocalOrder>;
   saveInvoice: (invoice: LocalInvoice) => Promise<LocalInvoice>;
-  saveVehicleStock: (vehicleId: string, items: { sku: string; boxes: number }[]) => Promise<DeliveryStockItem[]>;
   reloadVehicleStock: (vehicleId: string) => Promise<DeliveryStockItem[]>;
   createSale: (input: SaleInput) => Promise<SaleResult>;
   assignOrder: (orderId: string, vehicle: { id: string; number: string }) => Promise<LocalOrder>;
@@ -125,12 +124,6 @@ export function ErpStoreProvider({ children }: { children: React.ReactNode }) {
     setStockState((current) => [...current.filter((item) => item.vehicleId !== vehicleId), ...vehicleItems]);
   }, []);
 
-  const saveVehicleStock = useCallback(async (vehicleId: string, items: { sku: string; boxes: number }[]) => {
-    const saved = await postJson<DeliveryStockItem[]>("/api/stock", { vehicleId, items });
-    replaceVehicleStock(vehicleId, saved);
-    return saved;
-  }, [replaceVehicleStock]);
-
   const reloadVehicleStock = useCallback(async (vehicleId: string) => {
     const saved = await fetch(`/api/stock?vehicleId=${encodeURIComponent(vehicleId)}`, { cache: "no-store" }).then((response) => readJson<DeliveryStockItem[]>(response));
     replaceVehicleStock(vehicleId, saved);
@@ -171,13 +164,12 @@ export function ErpStoreProvider({ children }: { children: React.ReactNode }) {
       setInvoices: (next) => setInvoicesState(next.map(normalizeInvoice)),
       saveOrder,
       saveInvoice,
-      saveVehicleStock,
       reloadVehicleStock,
       createSale,
       assignOrder,
       recordPayment
     }),
-    [assignOrder, createSale, invoices, isLoaded, loadError, orders, recordPayment, refresh, reloadVehicleStock, saveInvoice, saveOrder, saveVehicleStock, stock]
+    [assignOrder, createSale, invoices, isLoaded, loadError, orders, recordPayment, refresh, reloadVehicleStock, saveInvoice, saveOrder, stock]
   );
 
   return <ErpStoreContext.Provider value={store}>{children}</ErpStoreContext.Provider>;

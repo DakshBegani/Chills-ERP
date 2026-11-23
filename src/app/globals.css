@@ -6929,6 +6929,18 @@ tr:last-child td {
   font-weight: 800;
 }
 
+/* What the counter owes, shown while the order is being taken. */
+.party-balance-due,
+.party-balance-advance {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.party-balance-due { color: var(--danger, #B3261E); }
+.party-balance-advance { color: var(--ok, #1B7F4C); }
+
 /* What the counter owes, on the outcome screen's header. */
 .counter-balance-due {
   display: block;
@@ -6942,6 +6954,58 @@ tr:last-child td {
   background: rgba(184, 134, 11, 0.12);
   color: var(--accent);
 }
+
+/* ---- Payment receipt (old dues, no bill) --------------------------------- */
+.receipt-view {
+  display: grid;
+  gap: 12px;
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+.receipt-doc { display: grid; gap: 12px; }
+
+.receipt-doc-head {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--ink);
+  text-align: center;
+}
+
+.receipt-doc-head strong { font-size: 19px; font-weight: 800; }
+.receipt-doc-head small { color: var(--muted); font-size: 11.5px; }
+.receipt-doc-head h1 {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.receipt-rows { display: grid; gap: 7px; margin: 0; }
+.receipt-rows > div { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; }
+.receipt-rows dt { color: var(--muted); font-size: 13px; font-weight: 650; }
+.receipt-rows dd { margin: 0; text-align: right; font-size: 14px; font-weight: 700; }
+.receipt-rows dd small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+
+/* The number the shopkeeper actually checks — given its own line and weight. */
+.receipt-amount {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.receipt-amount span { color: var(--muted); font-size: 13px; font-weight: 700; }
+.receipt-amount strong { font-size: 24px; font-weight: 800; }
+
+.receipt-foot { margin: 0; color: var(--muted); font-size: 11.5px; text-align: center; }
 
 /* ---- Prospect: how interested, and the shopfront photo ------------------- */
 .lead-status-field {

@@ -163,6 +163,11 @@ const en = {
   noBalance: "Nothing pending for this counter",
   enterAmount: "Enter the amount received.",
   receiptNo: "Receipt no.",
+  receiptTitle: "Payment Receipt",
+  printReceipt: "Print receipt",
+  dateLabel: "Date",
+  collectedBy: "Received by",
+  receiptThanks: "Thank you. Please keep this receipt for your records.",
 
   // Settings
   settingsTitle: "Settings",
@@ -333,6 +338,11 @@ const hi: Labels = {
   noBalance: "इस काउंटर का कुछ बाकी नहीं है",
   enterAmount: "मिली रकम लिखें।",
   receiptNo: "रसीद नंबर",
+  receiptTitle: "पेमेंट रसीद",
+  printReceipt: "रसीद प्रिंट करें",
+  dateLabel: "तारीख़",
+  collectedBy: "लिया",
+  receiptThanks: "धन्यवाद। यह रसीद अपने पास रखें।",
 
   // Settings
   settingsTitle: "सेटिंग",

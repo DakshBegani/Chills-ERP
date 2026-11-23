@@ -61,7 +61,6 @@ function pageTitleForPath(pathname: string, fallback: string) {
   if (pathname.startsWith("/invoices/") && pathname.endsWith("/edit")) return "Edit Invoice";
   if (pathname.startsWith("/invoices/")) return "Invoice";
   if (pathname.startsWith("/parties/")) return "Party Details";
-  if (pathname.startsWith("/delivery/stock/edit")) return "Edit Stock";
   if (pathname === "/delivery/stock") return "Stock";
   if (pathname === "/delivery/invoice/new") return "Create Invoice";
   if (pathname.startsWith("/delivery/item-picker")) return "Choose Items";

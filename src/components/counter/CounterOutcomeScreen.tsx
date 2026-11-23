@@ -137,7 +137,8 @@ export function CounterOutcomeScreen() {
       }).catch(() => undefined);
       confirm(
         labels.paymentRecorded,
-        `${labels.received(`₹${amount.toLocaleString("en-IN")}`)}${receiptNumber ? ` · ${labels.receiptNo} ${receiptNumber}` : ""}`
+        `${labels.received(`₹${amount.toLocaleString("en-IN")}`)}${receiptNumber ? ` · ${labels.receiptNo} ${receiptNumber}` : ""}`,
+        receiptNumber ? { label: labels.printReceipt, href: `/receipts/${encodeURIComponent(receiptNumber)}` } : undefined
       );
       router.replace("/counter" as Route);
     } catch (error) {

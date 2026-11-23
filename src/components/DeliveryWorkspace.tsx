@@ -100,7 +100,7 @@ export function DeliveryWorkspace() {
             {stockForVehicle.slice(0, 6).map((item) => {
               const product = products.find((entry) => entry.sku === item.sku) ?? products[0];
               return (
-                <button key={item.sku} type="button" onClick={() => router.push("/delivery/stock/edit")}>
+                <button key={item.sku} type="button" onClick={() => router.push("/delivery/stock")}>
                   <span>{product?.invoicePrintName ?? item.sku}</span>
                   <strong>{item.boxes}</strong>
                 </button>
@@ -109,7 +109,7 @@ export function DeliveryWorkspace() {
             {!stockForVehicle.length ? <p>{copy.delivery.noStock}</p> : null}
           </div>
           <div className="delivery-home-actions">
-            <button className="button secondary" onClick={() => router.push("/delivery/stock/edit")}>{copy.delivery.addStock}</button>
+
             <button className="button secondary" onClick={() => router.push("/delivery/report")}>End of Day</button>
             <button className="button primary" onClick={() => router.push("/delivery/invoice/new")}>{copy.delivery.startInvoice}</button>
           </div>
@@ -153,7 +153,7 @@ export function DeliveryWorkspace() {
       <MobileActionBar
         secondary={copy.delivery.editStock}
         primary={copy.delivery.newInvoice}
-        onSecondary={() => router.push("/delivery/stock/edit")}
+        onSecondary={() => router.push("/delivery/stock")}
         onPrimary={() => router.push("/delivery/invoice/new")}
       />
     </>

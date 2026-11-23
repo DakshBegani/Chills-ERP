@@ -331,6 +331,32 @@ export function PartyScreen({ mode, nextHref }: { mode: FlowMode; nextHref?: str
   );
 }
 
+
+/**
+ * What a counter owes right now (opening balance + bills − payments).
+ * Returns null until it is known, so nothing flashes a wrong number.
+ */
+function usePartyBalance(partyNumber: string) {
+  const [balance, setBalance] = useState<number | null>(null);
+  useEffect(() => {
+    if (!partyNumber) {
+      setBalance(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/parties/${encodeURIComponent(partyNumber)}/balance`, { cache: "no-store", credentials: "same-origin" })
+      .then(async (response) => (response.ok ? ((await response.json()) as { data: { balance: number } }).data.balance : null))
+      .then((value) => {
+        if (!cancelled) setBalance(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [partyNumber]);
+  return balance;
+}
+
 /* ------------------------------------------------------------------ */
 /* Shared: selected party header, cart bar and cart sheet              */
 /* ------------------------------------------------------------------ */
@@ -341,6 +367,9 @@ function PartyHeader({ mode }: { mode: FlowMode }) {
   const labels = useLabels();
   const { draft, ready } = useFlowDraft(mode);
   const party = parties.find((item) => item.partyNumber === draft.partyNumber);
+  // What this shop already owes, kept in front of the employee while they
+  // take the order — it is the moment to ask for it, not after the bill.
+  const balance = usePartyBalance(draft.partyNumber);
 
   /*
    * The guard below is only for arriving here without a party at all (deep
@@ -362,6 +391,11 @@ function PartyHeader({ mode }: { mode: FlowMode }) {
       <span>
         <small>{mode === "sale" ? labels.invoiceFor : labels.orderFor}</small>
         <strong>{party?.name ?? "…"}</strong>
+        {balance != null && balance !== 0 ? (
+          <small className={balance > 0 ? "party-balance-due" : "party-balance-advance"}>
+            {balance > 0 ? labels.oldBalance : labels.extraPaid}: ₹{Math.abs(balance).toLocaleString("en-IN")}
+          </small>
+        ) : null}
       </span>
       <em>{labels.change}</em>
     </Link>

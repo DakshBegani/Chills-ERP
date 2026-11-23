@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { jsonData, jsonError } from "@/lib/api-response";
 import { assertVehicleScope, requirePermission } from "@/lib/auth/guard";
-import { saveVehicleStock, vehicleStock } from "@/lib/erp-ops";
+import { vehicleStock } from "@/lib/erp-ops";
 
 export async function GET(request: NextRequest) {
   try {
@@ -15,14 +15,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** Saves the stock of ONE vehicle. Body: { vehicleId, items: [{ sku, boxes }] } */
-export async function POST(request: NextRequest) {
-  try {
-    const user = await requirePermission(request, "stock:manage");
-    const body = (await request.json()) as { vehicleId: string; items: { sku: string; boxes: number }[] };
-    assertVehicleScope(user, body.vehicleId);
-    return jsonData(await saveVehicleStock(body.vehicleId, body.items ?? []));
-  } catch (error) {
-    return jsonError(error);
-  }
-}
+/*
+ * There is deliberately no POST. Vehicle stock is loaded at the works in
+ * PgAdmin and reaches the phone through the factory sync (a completed order
+ * whose party_name is the cart), so the app only ever reads it. An endpoint
+ * that could also write it would be a second, competing source of truth.
+ */

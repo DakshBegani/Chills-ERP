@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActiveRole } from "@/components/AppProviders";
 import { useErpStore } from "@/components/ErpStoreProvider";
 import { copy } from "@/lib/content";
@@ -26,7 +25,6 @@ export function DeliveryStockWorkspace() {
     .sort((a, b) => a.name.localeCompare(b.name));
   const totalBoxes = rows.reduce((total, row) => total + row.boxes, 0);
   const totalValue = rows.reduce((total, row) => total + row.value, 0);
-  const canEdit = role === "DELIVERY" || role === "ADMIN";
 
   return (
     <>
@@ -35,11 +33,6 @@ export function DeliveryStockWorkspace() {
           <h1>Vehicle stock</h1>
           <p>{activeVehicle?.number} · {totalBoxes} boxes · {money(totalValue)}</p>
         </div>
-        {canEdit ? (
-          <Link className="button primary" href="/delivery/stock/edit">
-            {rows.length ? "Update stock" : "Load stock"}
-          </Link>
-        ) : null}
       </header>
 
       {role === "ADMIN" ? (
@@ -67,7 +60,7 @@ export function DeliveryStockWorkspace() {
             ))}
           </ul>
         ) : (
-          <div className="table-empty">{copy.delivery.noStock}</div>
+          <div className="table-empty">Nothing loaded on this vehicle yet. Stock is loaded at the works.</div>
         )}
       </section>
     </>

@@ -69,13 +69,15 @@ export function DashboardWorkspace() {
     const toDeliver = mine.filter((order) => order.status === "CONFIRMED" || order.status === "DISPATCHED");
     const boxes = stock.filter((item) => item.vehicleId === activeDeliveryVehicleId).reduce((total, item) => total + item.boxes, 0);
     actions = day.dayState === "OPEN"
+      // Stock is loaded at the works in PgAdmin and reaches the phone through
+      // the factory sync, so there is nothing to edit here — only to look at.
       ? [
         { href: "/orders", label: labels.deliverOrders, icon: Truck },
-        { href: "/delivery/stock/edit", label: labels.loadStock, icon: PackagePlus },
+        { href: "/delivery/stock", label: labels.boxesInVehicle, icon: PackagePlus },
         { href: "/daily-report", label: labels.closeDay, icon: Sunset }
       ]
       : [
-        { href: "/delivery/stock/edit", label: labels.loadStock, icon: PackagePlus },
+        { href: "/delivery/stock", label: labels.boxesInVehicle, icon: PackagePlus },
         { href: "/daily-report", label: labels.myDailyReport, icon: BarChart3 }
       ];
     stats = [
