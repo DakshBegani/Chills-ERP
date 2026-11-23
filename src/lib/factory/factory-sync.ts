@@ -55,7 +55,13 @@ export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" |
  */
 const ENTRY_SOURCE_APP = "Mobile_PoS";
 const ENTRY_SOURCE_APP_LEGACY = "Application";
-const SOURCE_MODULE_APP = "APP";
+/*
+ * The factory's own code for this app in tbl_source_modules ("Chills ERP App").
+ * tbl_masteraccountstable.source_module is a foreign key onto that table, so
+ * this string must exist there or every accounts insert is rejected — which is
+ * exactly what happened when the module was renamed from APP to ERP_POS.
+ */
+const SOURCE_MODULE_APP = "ERP_POS";
 /*
  * The three columns, kept strictly apart:
  *   dispatch_location — where stock physically left (CowFiroz, Factory). The
@@ -74,6 +80,8 @@ const STATUS_COMPLETED = "DeliveryAccountsCompleted";
 /** Stock loads are filed as received, not completed; the factory closes them in its own workflow. */
 const STATUS_RECEIVED = "OrderReceived";
 const MAX_ATTEMPTS = 10;
+/** The kinds that push TO the factory; the rest are pull bookkeeping. */
+const PUSH_KINDS = ["ORDER", "INVOICE", "PAYMENT", "VEHICLE_LOAD", "PROSPECT"];
 const PULL_WATERMARK_KIND = "PULL_WATERMARK";
 const PULL_KIND = "STOCK_PULL";
 
@@ -137,7 +145,8 @@ export function flushFactorySync() {
 async function runFlush() {
   // Oldest first so an order lands before the invoice that references it.
   const jobs = await prisma.factorySyncJob.findMany({
-    where: { status: "PENDING", attempts: { lt: MAX_ATTEMPTS } },
+    // Push kinds only; the pull's own rows live in this table too.
+    where: { status: "PENDING", attempts: { lt: MAX_ATTEMPTS }, kind: { in: PUSH_KINDS } },
     orderBy: { createdAt: "asc" },
     take: 50
   });
@@ -165,7 +174,7 @@ async function runFlush() {
 
 /** Re-arm FAILED jobs (admin action) and flush. */
 export async function retryFailedFactorySync() {
-  await prisma.factorySyncJob.updateMany({ where: { status: "FAILED" }, data: { status: "PENDING", attempts: 0 } });
+  await prisma.factorySyncJob.updateMany({ where: { status: "FAILED", kind: { in: PUSH_KINDS } }, data: { status: "PENDING", attempts: 0 } });
   await flushFactorySync();
 }
 
@@ -186,7 +195,11 @@ async function runJob(kind: FactorySyncKind, appId: string, existingRef: string 
   if (kind === "INVOICE") return syncInvoice(appId, existingRef);
   if (kind === "VEHICLE_LOAD") return syncVehicleLoad(appId, existingRef);
   if (kind === "PROSPECT") return syncProspect(appId, existingRef);
-  return syncPayment(appId, existingRef);
+  if (kind === "PAYMENT") return syncPayment(appId, existingRef);
+  // No silent fallback: STOCK_PULL and PULL_WATERMARK are bookkeeping rows for
+  // the Factory->app direction, and treating one as a payment reported the
+  // nonsense "Payment no longer exists in the app database".
+  throw new Error(`No executor for sync job kind ${kind}.`);
 }
 
 /* ------------------------------------------------------------------ */
