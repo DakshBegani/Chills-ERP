@@ -38,8 +38,9 @@ import { invalidateCache } from "@/lib/server-cache";
  *
  * Everything flows through the factory_sync_jobs outbox: queued in the same
  * transaction as the app write, pushed after commit, retried until it lands.
- * Rows the app writes carry entry_source='Application'; factory rows default
- * to 'Factory' — which is also how the pull avoids re-importing its own work.
+ * Rows the app writes carry entry_source='Mobile_PoS' and
+ * location_id='Mobile_PoS'; factory rows default to 'Factory' — which is also
+ * how the pull avoids re-importing its own work.
  */
 
 export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" | "PROSPECT";
@@ -55,12 +56,23 @@ export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" |
 const ENTRY_SOURCE_APP = "Mobile_PoS";
 const ENTRY_SOURCE_APP_LEGACY = "Application";
 const SOURCE_MODULE_APP = "APP";
+/*
+ * The three columns, kept strictly apart:
+ *   dispatch_location — where stock physically left (CowFiroz, Factory). The
+ *                       factory's stock reports read this, so it must stay the
+ *                       cart and nothing else.
+ *   entry_source      — which system wrote the row (beside Access_ERP).
+ *   location_id       — which channel the row belongs to. For everything this
+ *                       app writes that is the mobile point of sale, in orders
+ *                       and accounts alike, so one filter finds all of it.
+ * The cart name therefore appears once, in dispatch_location.
+ */
+const APP_LOCATION = "Mobile_PoS";
+/** Stock sitting at the works, i.e. not on a cart. Only ever a stock location. */
 const FACTORY_LOCATION = process.env.FACTORY_LOCATION_ID?.trim() || "Factory";
 const STATUS_COMPLETED = "DeliveryAccountsCompleted";
 /** Stock loads are filed as received, not completed; the factory closes them in its own workflow. */
 const STATUS_RECEIVED = "OrderReceived";
-/** Accounts entries from the app are point-of-sale, whatever cart produced them. */
-const ACCOUNTS_LOCATION = "POS";
 const MAX_ATTEMPTS = 10;
 const PULL_WATERMARK_KIND = "PULL_WATERMARK";
 const PULL_KIND = "STOCK_PULL";
@@ -241,7 +253,7 @@ async function syncOrder(orderId: string, existingRef: string | null) {
   return factory.$transaction(async (ftx) => {
     const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
       INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, status, created_at, desp_type, location_id, entry_source)
-      VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${factoryDate(order.orderDate)}::date, ${order.party.name}, ${STATUS_RECEIVED}, NOW(), 2, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+      VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${factoryDate(order.orderDate)}::date, ${order.party.name}, ${STATUS_RECEIVED}, NOW(), 2, ${APP_LOCATION}, ${ENTRY_SOURCE_APP})
       RETURNING order_no
     `;
     await insertOrderDetails(ftx, header.order_no, lines);
@@ -302,7 +314,7 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
     //    source_module = 'APP' is what marks this as ours, so no entry_source.
     const [entry] = await ftx.$queryRaw<{ id: number }[]>`
       INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
-      VALUES (nextval('tbl_masteraccountstable_id_seq'), ${transactionDate}::date, ${invoice.party.name}, 'Sales', ${details}, ${Number(invoice.totalAmount)}, ${ACCOUNTS_LOCATION}, ${SOURCE_MODULE_APP})
+      VALUES (nextval('tbl_masteraccountstable_id_seq'), ${transactionDate}::date, ${invoice.party.name}, 'Sales', ${details}, ${Number(invoice.totalAmount)}, ${APP_LOCATION}, ${SOURCE_MODULE_APP})
       RETURNING id
     `;
 
@@ -323,7 +335,7 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
       // completed order directly so the stock still moves.
       const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
         INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, bill_no, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, entry_source)
-        VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+        VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${APP_LOCATION}, ${ENTRY_SOURCE_APP})
         RETURNING order_no
       `;
       await insertOrderDetails(ftx, header.order_no, lines);
@@ -376,7 +388,7 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
 
   const [entry] = await factory.$queryRaw<{ id: number }[]>`
     INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
-    VALUES (nextval('tbl_masteraccountstable_id_seq'), ${factoryDate(payment.paymentDate)}::date, ${debitAccount}, ${payment.party.name}, ${details}, ${Number(payment.amount)}, ${ACCOUNTS_LOCATION}, ${SOURCE_MODULE_APP})
+    VALUES (nextval('tbl_masteraccountstable_id_seq'), ${factoryDate(payment.paymentDate)}::date, ${debitAccount}, ${payment.party.name}, ${details}, ${Number(payment.amount)}, ${APP_LOCATION}, ${SOURCE_MODULE_APP})
     RETURNING id
   `;
   return String(entry.id);
@@ -417,7 +429,7 @@ async function syncVehicleLoad(stockTransactionId: string, existingRef: string |
       INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, entry_source)
       VALUES (nextval('tbl_order_header_order_no_seq'), 'APP', ${transactionDate}::date,
               ${into ? cartName : FACTORY_LOCATION}, ${into ? FACTORY_LOCATION : cartName},
-              ${transactionDate}::date, ${STATUS_RECEIVED}, NOW(), 2, ${FACTORY_LOCATION}, ${ENTRY_SOURCE_APP})
+              ${transactionDate}::date, ${STATUS_RECEIVED}, NOW(), 2, ${APP_LOCATION}, ${ENTRY_SOURCE_APP})
       RETURNING order_no
     `;
     await insertOrderDetails(ftx, header.order_no, [{ item, qty: boxes, rate: 0 }]);
