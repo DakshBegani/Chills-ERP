@@ -353,50 +353,65 @@ const paymentModeMap: Record<PaymentMode, PrismaPaymentMode> = {
  * so it reduces what partyOutstanding() reports without pretending to settle
  * any particular bill.
  */
+export type CounterTender = { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string };
+
 export async function recordPartyPayment(input: {
   partyNumber: string;
-  amount: number;
-  mode: PaymentMode;
-  account?: string;
-  referenceNumber?: string;
+  /** One entry per tender: a shop can clear dues part in cash and part by UPI. */
+  tenders: CounterTender[];
   notes?: string;
+  /** Client-generated, so a retried request cannot collect twice. */
   paymentId?: string;
 }) {
   const userId = await getDefaultUserId();
-  const amount = roundMoney(Math.max(0, Number(input.amount) || 0));
-  if (amount <= 0) throw new BusinessRuleError("Enter a valid amount.", 400);
+  const tenders = input.tenders
+    .map((tender) => ({ ...tender, amount: roundMoney(Math.max(0, Number(tender.amount) || 0)) }))
+    .filter((tender) => tender.amount > 0);
+  if (!tenders.length) throw new BusinessRuleError("Enter a valid amount.", 400);
 
   const result = await prisma.$transaction(async (tx) => {
     const party = await tx.party.findUnique({ where: { partyNumber: input.partyNumber }, select: { id: true } });
     if (!party) throw new BusinessRuleError("Counter not found.", 404);
+
+    // A retry must hand back the receipt already issued, never a second one.
     if (input.paymentId) {
-      const existing = await tx.payment.findUnique({ where: { id: input.paymentId }, select: { id: true, receiptNumber: true } });
-      // A retry must hand back the receipt already issued, never a second one.
-      if (existing) return { paymentId: existing.id, receiptNumber: existing.receiptNumber ?? "" };
+      const existing = await tx.payment.findUnique({ where: { id: input.paymentId }, select: { receiptNumber: true } });
+      if (existing) {
+        const siblings = await tx.payment.findMany({ where: { receiptNumber: existing.receiptNumber }, select: { amount: true } });
+        return {
+          receiptNumber: existing.receiptNumber ?? "",
+          amount: roundMoney(siblings.reduce((total, row) => total + Number(row.amount), 0))
+        };
+      }
     }
+
+    // One number for the whole collection; each tender is a line on it.
     const receiptNumber = await allocateReceiptNumber(tx);
-    const payment = await tx.payment.create({
-      data: {
-        id: input.paymentId || createId("payment"),
-        partyId: party.id,
-        // No invoiceId on purpose: this is on account, not against one bill.
-        receiptNumber,
-        amount,
-        paymentMode: paymentModeMap[input.mode] ?? PrismaPaymentMode.CASH,
-        account: input.account || null,
-        referenceNumber: input.referenceNumber || null,
-        notes: input.notes || "Old balance collected at the counter",
-        collectedByUserId: userId
-      },
-      select: { id: true }
-    });
-    await queueFactorySync(tx, "PAYMENT", payment.id);
-    return { paymentId: payment.id, receiptNumber };
+    for (const [index, tender] of tenders.entries()) {
+      const payment = await tx.payment.create({
+        data: {
+          // The caller's id anchors the first row, so the retry check above finds it.
+          id: index === 0 ? input.paymentId || createId("payment") : createId("payment"),
+          partyId: party.id,
+          // No invoiceId on purpose: this is on account, not against one bill.
+          receiptNumber,
+          amount: tender.amount,
+          paymentMode: paymentModeMap[tender.mode] ?? PrismaPaymentMode.CASH,
+          account: tender.account || null,
+          referenceNumber: tender.referenceNumber || null,
+          notes: input.notes || "Old balance collected at the counter",
+          collectedByUserId: userId
+        },
+        select: { id: true }
+      });
+      await queueFactorySync(tx, "PAYMENT", payment.id);
+    }
+    return { receiptNumber, amount: roundMoney(tenders.reduce((total, tender) => total + tender.amount, 0)) };
   }, writeTransactionOptions);
 
   invalidateCache("erp:invoices", "erp:bootstrap");
   void flushFactorySync().catch(() => undefined);
-  return { ...result, amount };
+  return result;
 }
 
 /** Append-only payment: inserts one row and recomputes the invoice totals. Never rewrites the invoice. */

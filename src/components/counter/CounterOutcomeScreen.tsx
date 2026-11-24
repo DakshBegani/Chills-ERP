@@ -38,8 +38,9 @@ export function CounterOutcomeScreen() {
   const [step, setStep] = useState<"choose" | "reason" | "payment">("choose");
   // What this counter owes, so earlier dues can be collected with no order today.
   const [balance, setBalance] = useState<number | null>(null);
-  const [payAmount, setPayAmount] = useState("");
-  const [payMode, setPayMode] = useState<"Cash" | "UPI">("Cash");
+  // A shop can clear dues part in cash and part by UPI, so both are open at once.
+  const [payCash, setPayCash] = useState("");
+  const [payUpi, setPayUpi] = useState("");
   const [payAccount, setPayAccount] = useState<string>(upiAccounts[0]);
   const [payReference, setPayReference] = useState("");
   const [paymentId] = useState(() => createId("payment"));
@@ -103,11 +104,17 @@ export function CounterOutcomeScreen() {
   }
 
   async function saveOldPayment() {
-    const amount = Number(payAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    const cashAmount = Math.max(0, Number(payCash) || 0);
+    const upiAmount = Math.max(0, Number(payUpi) || 0);
+    const amount = Math.round((cashAmount + upiAmount) * 100) / 100;
+    if (amount <= 0) {
       setMessage(labels.enterAmount);
       return;
     }
+    const tenders = [
+      ...(cashAmount > 0 ? [{ mode: "Cash", amount: cashAmount }] : []),
+      ...(upiAmount > 0 ? [{ mode: "UPI", amount: upiAmount, account: payAccount, referenceNumber: payReference || undefined }] : [])
+    ];
     setBusy(true);
     setMessage("");
     try {
@@ -115,14 +122,7 @@ export function CounterOutcomeScreen() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          partyNumber,
-          amount,
-          mode: payMode,
-          account: payMode === "UPI" ? payAccount : undefined,
-          referenceNumber: payMode === "UPI" ? payReference || undefined : undefined,
-          paymentId
-        })
+        body: JSON.stringify({ partyNumber, tenders, paymentId })
       });
       const payload = (await response.json().catch(() => ({}))) as { data?: { message?: string; receiptNumber?: string }; message?: string };
       if (!response.ok) throw new Error(payload.data?.message ?? payload.message ?? "Could not record the payment.");
@@ -181,7 +181,7 @@ export function CounterOutcomeScreen() {
             <button
               type="button"
               className="counter-choice is-payment"
-              onClick={() => { setPayAmount(String(balance)); setStep("payment"); }}
+              onClick={() => { setPayCash(String(balance)); setStep("payment"); }}
             >
               <span><Wallet size={24} aria-hidden="true" /></span>
               <div>
@@ -207,33 +207,32 @@ export function CounterOutcomeScreen() {
         <>
           <p className="counter-outcome-question">{labels.collectOldPayment}</p>
 
-          <div className="payment-modes" role="radiogroup" aria-label={labels.collectOldPayment}>
-            {(["Cash", "UPI"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                role="radio"
-                aria-checked={payMode === item}
-                className={payMode === item ? "active" : undefined}
-                onClick={() => { setPayMode(item); setMessage(""); }}
-              >
-                {item === "Cash" ? labels.cash : labels.upi}
-              </button>
-            ))}
-          </div>
-
-          <label className="field">
-            <span>{labels.amountReceived}</span>
+          <div className="payment-tender-row">
+            <span className="payment-tender-label">{labels.cash}</span>
             <input
-              value={payAmount}
-              onChange={(event) => { setPayAmount(event.target.value.replace(/[^\d.]/g, "")); setMessage(""); }}
+              value={payCash}
+              onChange={(event) => { setPayCash(event.target.value.replace(/[^\d.]/g, "")); setMessage(""); }}
               inputMode="decimal"
+              placeholder="0"
+              aria-label={labels.cash}
               disabled={busy}
             />
-          </label>
+          </div>
 
-          {payMode === "UPI" ? (
-            <>
+          <div className="payment-tender-row">
+            <span className="payment-tender-label">{labels.upi}</span>
+            <input
+              value={payUpi}
+              onChange={(event) => { setPayUpi(event.target.value.replace(/[^\d.]/g, "")); setMessage(""); }}
+              inputMode="decimal"
+              placeholder="0"
+              aria-label={labels.upi}
+              disabled={busy}
+            />
+          </div>
+
+          {Number(payUpi) > 0 ? (
+            <div className="payment-upi-details">
               <div className="payment-modes accounts" role="radiogroup" aria-label={labels.upi}>
                 {upiAccounts.map((item) => (
                   <button key={item} type="button" role="radio" aria-checked={payAccount === item} className={payAccount === item ? "active" : undefined} onClick={() => setPayAccount(item)}>
@@ -251,8 +250,12 @@ export function CounterOutcomeScreen() {
                   disabled={busy}
                 />
               </label>
-            </>
+            </div>
           ) : null}
+
+          <div className="payment-summary">
+            <span>{labels.paidNow} <b>₹{(Math.round(((Number(payCash) || 0) + (Number(payUpi) || 0)) * 100) / 100).toLocaleString("en-IN")}</b></span>
+          </div>
 
           {message ? <div className="warning">{message}</div> : null}
 

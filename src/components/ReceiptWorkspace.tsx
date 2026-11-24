@@ -13,9 +13,7 @@ type Receipt = {
   partyName: string;
   partyNumber: string;
   amount: number;
-  mode: string;
-  account: string | null;
-  reference: string | null;
+  tenders: { mode: string; amount: number; account: string | null; reference: string | null }[];
   collectedBy: string;
   balanceAfter: number;
 };
@@ -91,14 +89,16 @@ export function ReceiptWorkspace({ receiptNumber }: { receiptNumber: string }) {
             <dd>{new Date(receipt.date).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</dd>
           </div>
           <div><dt>{labels.counterName}</dt><dd>{receipt.partyName}<small>{receipt.partyNumber}</small></dd></div>
-          <div>
-            <dt>{labels.paidNow}</dt>
-            <dd>
-              {receipt.mode === "CASH" ? labels.cash : receipt.mode === "UPI" ? labels.upi : receipt.mode}
-              {receipt.account ? ` · ${receipt.account}` : ""}
-              {receipt.reference ? ` · ${receipt.reference}` : ""}
-            </dd>
-          </div>
+          {receipt.tenders.map((tender, index) => (
+            <div key={`${tender.mode}-${index}`}>
+              <dt>
+                {tender.mode === "CASH" ? labels.cash : tender.mode === "UPI" ? labels.upi : tender.mode}
+                {tender.account ? ` · ${tender.account}` : ""}
+                {tender.reference ? ` · ${tender.reference}` : ""}
+              </dt>
+              <dd>{money(tender.amount)}</dd>
+            </div>
+          ))}
         </dl>
 
         <p className="receipt-amount">

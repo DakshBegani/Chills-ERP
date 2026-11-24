@@ -10,6 +10,8 @@ type PaymentBody = {
   invoiceId?: string;
   /** Collecting older dues at the counter, with no bill today. */
   partyNumber?: string;
+  /** One entry per tender on that collection (cash and UPI can both appear). */
+  tenders?: { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string }[];
   amount: number;
   mode: PaymentMode;
   referenceNumber?: string;
@@ -79,7 +81,11 @@ export async function POST(request: NextRequest) {
       // payments:collect, not the billing permission.
       await requirePermission(request, "payments:collect");
       if (!body.partyNumber) return jsonData({ message: "Choose a bill or a counter." }, { status: 400 });
-      return jsonData(await recordPartyPayment({ ...body, partyNumber: body.partyNumber }));
+      // Older app builds send a single mode/amount instead of tenders.
+      const tenders = body.tenders?.length
+        ? body.tenders
+        : [{ mode: body.mode, amount: body.amount, account: body.account, referenceNumber: body.referenceNumber }];
+      return jsonData(await recordPartyPayment({ partyNumber: body.partyNumber, tenders, notes: body.notes, paymentId: body.paymentId }));
     }
     await requirePermission(request, "invoices:create");
     return jsonData(await recordPayment({ ...body, invoiceId: body.invoiceId }));

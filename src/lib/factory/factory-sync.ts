@@ -362,12 +362,34 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
 /* PAYMENT → debit cash/bank, credit party                              */
 /* ------------------------------------------------------------------ */
 
+/*
+ * Every debit_account and credit_account in tbl_masteraccountstable is a
+ * foreign key onto tbl_ledgermaster(account_name), so these strings are not
+ * ours to invent — the app used to post "UPI Mahavir" and "Cash Account
+ * Factory", neither of which is a real ledger account.
+ *
+ * The UI keeps the short names the collectors know (Vaishali, Mahavir, CBI);
+ * they are translated to the ledger's own wording here, at the boundary.
+ */
+const LEDGER_CASH_ACCOUNT = "Cash Accounts Factory";
+/** Where non-cash money lands when no specific account is named. */
+const LEDGER_BANK_ACCOUNT = "CBI-Current";
+const LEDGER_ACCOUNT_BY_UPI: Record<string, string> = {
+  Vaishali: "Vaishali Begani CBI Account",
+  Mahavir: "Mahavir Chand Jain - HUF",
+  CBI: "CBI-Current"
+};
+
 function paymentDebitAccount(mode: string, account: string | null) {
-  if (mode === "CASH") return "Cash Account Factory";
-  if (mode === "UPI") return account ? `UPI ${account}` : "UPI";
-  if (mode === "BANK_TRANSFER") return "Bank Transfer";
-  if (mode === "CHEQUE") return "Cheque";
-  return "Other Receipts";
+  if (mode === "CASH") return LEDGER_CASH_ACCOUNT;
+  if (mode === "UPI") {
+    const ledgerAccount = account ? LEDGER_ACCOUNT_BY_UPI[account] : undefined;
+    // Better a clear message here than a foreign key violation from Postgres.
+    if (!ledgerAccount) throw new Error(`UPI account "${account ?? "(none)"}" has no ledger account. Add it to LEDGER_ACCOUNT_BY_UPI.`);
+    return ledgerAccount;
+  }
+  // Cheques and card settlements reach the current account; so does anything else.
+  return LEDGER_BANK_ACCOUNT;
 }
 
 async function syncPayment(paymentId: string, existingRef: string | null) {

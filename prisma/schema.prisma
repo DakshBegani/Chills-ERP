@@ -454,8 +454,9 @@ model Payment {
   paymentDate       DateTime           @default(now())
   /// RCP-YYYY-NNNN, issued for money collected against a counter's older dues
   /// (no bill of its own). Null for payments made against an invoice, which
-  /// are identified by that invoice number.
-  receiptNumber     String?            @unique
+  /// are identified by that invoice number. NOT unique: one receipt can hold
+  /// several tenders, e.g. part cash and part UPI.
+  receiptNumber     String?
   amount            Decimal            @db.Decimal(12, 2)
   paymentMode       PaymentMode
   referenceNumber   String?
@@ -471,6 +472,7 @@ model Payment {
   @@index([partyId, paymentDate])
   @@index([invoiceId])
   @@index([paymentDate])
+  @@index([receiptNumber])
   @@map("payments")
 }
 
