@@ -1,6 +1,7 @@
 import { Prisma, ReferenceType, StockTransactionType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { factoryDb, factorySyncEnabled } from "@/lib/factory/factory-client";
+import { dsrJobId, syncDsrDay } from "@/lib/factory/dsr";
 import { createId } from "@/lib/id";
 import { defaultVehicles } from "@/lib/operations";
 import { erpProducts } from "@/lib/products";
@@ -43,7 +44,7 @@ import { invalidateCache } from "@/lib/server-cache";
  * how the pull avoids re-importing its own work.
  */
 
-export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" | "PROSPECT";
+export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" | "PROSPECT" | "DSR";
 
 /*
  * Which system wrote the row — NOT where stock moved and NOT the accounting
@@ -81,7 +82,7 @@ const STATUS_COMPLETED = "DeliveryAccountsCompleted";
 const STATUS_RECEIVED = "OrderReceived";
 const MAX_ATTEMPTS = 10;
 /** The kinds that push TO the factory; the rest are pull bookkeeping. */
-const PUSH_KINDS = ["ORDER", "INVOICE", "PAYMENT", "VEHICLE_LOAD", "PROSPECT"];
+const PUSH_KINDS = ["ORDER", "INVOICE", "PAYMENT", "VEHICLE_LOAD", "PROSPECT", "DSR"];
 const PULL_WATERMARK_KIND = "PULL_WATERMARK";
 const PULL_KIND = "STOCK_PULL";
 
@@ -113,6 +114,15 @@ export async function queueFactorySync(tx: Prisma.TransactionClient, kind: Facto
     update: { status: "PENDING", lastError: null },
     create: { kind, appId }
   });
+}
+
+/**
+ * Re-build one field person's Daily Sales Report for that day. Call it
+ * whenever a visit, prospect or odometer reading of that day changes; queued
+ * repeatedly it is still one job, and the run rebuilds the whole day.
+ */
+export async function queueDsrSync(tx: Prisma.TransactionClient, date: Date | string, username: string) {
+  await queueFactorySync(tx, "DSR", dsrJobId(date, username));
 }
 
 let flushPromise: Promise<void> | null = null;
@@ -196,6 +206,8 @@ async function runJob(kind: FactorySyncKind, appId: string, existingRef: string 
   if (kind === "VEHICLE_LOAD") return syncVehicleLoad(appId, existingRef);
   if (kind === "PROSPECT") return syncProspect(appId, existingRef);
   if (kind === "PAYMENT") return syncPayment(appId, existingRef);
+  // Always rebuilt, never short-circuited by an existing ref: the day changes.
+  if (kind === "DSR") return syncDsrDay(appId, ensureProspectSynced);
   // No silent fallback: STOCK_PULL and PULL_WATERMARK are bookkeeping rows for
   // the Factory->app direction, and treating one as a payment reported the
   // nonsense "Payment no longer exists in the app database".
@@ -208,6 +220,9 @@ async function runJob(kind: FactorySyncKind, appId: string, existingRef: string 
 
 async function syncProspect(prospectId: string, existingRef: string | null) {
   if (existingRef) return existingRef;
+  // The DSR job may have pushed it earlier in this same pass (it needs the id).
+  const job = await prisma.factorySyncJob.findUnique({ where: { kind_appId: { kind: "PROSPECT", appId: prospectId } }, select: { factoryRef: true } });
+  if (job?.factoryRef) return job.factoryRef;
 
   const prospect = await prisma.prospect.findUnique({ where: { id: prospectId } });
   if (!prospect) throw new Error("Prospect no longer exists in the app database.");
@@ -221,6 +236,19 @@ async function syncProspect(prospectId: string, existingRef: string | null) {
     RETURNING prospect_id
   `;
   return String(row.prospect_id);
+}
+
+/** The factory prospect_id for an app prospect, pushing it now if its own job has not landed yet. */
+async function ensureProspectSynced(prospectId: string) {
+  const job = await prisma.factorySyncJob.findUnique({ where: { kind_appId: { kind: "PROSPECT", appId: prospectId } } });
+  if (job?.factoryRef) return Number(job.factoryRef);
+  const ref = await syncProspect(prospectId, null);
+  await prisma.factorySyncJob.upsert({
+    where: { kind_appId: { kind: "PROSPECT", appId: prospectId } },
+    update: { status: "SYNCED", factoryRef: ref, lastError: null },
+    create: { kind: "PROSPECT", appId: prospectId, status: "SYNCED", factoryRef: ref }
+  });
+  return Number(ref);
 }
 
 function itemNameFor(sku: string, printName: string) {

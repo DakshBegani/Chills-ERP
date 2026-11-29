@@ -3,7 +3,7 @@ import { jsonData, jsonError } from "@/lib/api-response";
 import { requireRole } from "@/lib/auth/guard";
 import { localDateKey } from "@/lib/daily-reports";
 import { prisma } from "@/lib/db";
-import { flushFactorySync, queueFactorySync } from "@/lib/factory/factory-sync";
+import { flushFactorySync, queueDsrSync, queueFactorySync } from "@/lib/factory/factory-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +74,8 @@ export async function POST(request: NextRequest) {
         }
       });
       await queueFactorySync(tx, "PROSPECT", prospect.id);
+      // A new counter is a visit too: it appears on the day's DSR as NEW.
+      await queueDsrSync(tx, prospect.visitDate, session.username);
       return prospect;
     });
 

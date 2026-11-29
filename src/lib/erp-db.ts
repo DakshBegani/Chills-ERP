@@ -105,7 +105,9 @@ function toInvoicePaymentStatus(status: LocalInvoice["paymentStatus"]): InvoiceP
 }
 
 export function toLocalVehicleId(vehicleNumber?: string | null, databaseVehicleId?: string | null) {
-  const savedVehicle = defaultVehicles.find((vehicle) => vehicle.number === vehicleNumber || vehicle.id === vehicleNumber);
+  // Case-insensitive: the factory has respelled carts before (CowFiroz → CoWFiroz).
+  const wanted = (vehicleNumber ?? "").toLowerCase();
+  const savedVehicle = defaultVehicles.find((vehicle) => vehicle.number.toLowerCase() === wanted || vehicle.id === vehicleNumber);
   return savedVehicle?.id ?? databaseVehicleId ?? undefined;
 }
 

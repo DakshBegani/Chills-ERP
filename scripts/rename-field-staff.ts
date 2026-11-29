@@ -2,9 +2,9 @@
  * One-time (idempotent) switch from placeholder names to the real field team.
  *
  *   Delivery carts (vehicleNumber must EXACTLY match the factory's cart names):
- *     Delivery 1 → CowFiroz       (Firoz,      login firoz)
+ *     Delivery 1 → CoWFiroz       (Firoz Ahmed,      login firoz)
  *     Delivery 2 → CoWDharmendra  (Dharmendra, login dharmendra)
- *     Delivery 3 → CowUmesh       (Umesh,      login umesh)
+ *     Delivery 3 → CoWUmesh       (Umesh Banjare,      login umesh)
  *   Marketing people:
  *     Marketing 1 → P Rajeshwar    (login rajeshwar)
  *     Marketing 2 → Niket Deshmukh (login niket)
@@ -25,18 +25,18 @@ const prisma = new PrismaClient();
 const PASSWORD = "Chill@2026";
 
 const vehicleRenames: { from: string; to: string; driverName: string }[] = [
-  { from: "Delivery 1", to: "CowFiroz", driverName: "Firoz" },
-  { from: "Delivery 2", to: "CoWDharmendra", driverName: "Dharmendra" },
-  { from: "Delivery 3", to: "CowUmesh", driverName: "Umesh" },
+  { from: "Delivery 1", to: "CoWFiroz", driverName: "Firoz Ahmed" },
+  { from: "Delivery 2", to: "CoWDharmendra", driverName: "Dharmendra Markande" },
+  { from: "Delivery 3", to: "CoWUmesh", driverName: "Umesh Banjare" },
   { from: "Marketing 1", to: "P Rajeshwar", driverName: "P Rajeshwar" },
   { from: "Marketing 2", to: "Niket Deshmukh", driverName: "Niket Deshmukh" },
   { from: "Marketing 3", to: "Raju Rao", driverName: "Raju Rao" }
 ];
 
 const accountRenames: { from: string; to: string; displayName: string }[] = [
-  { from: "delivery001", to: "firoz", displayName: "Firoz" },
-  { from: "delivery002", to: "dharmendra", displayName: "Dharmendra" },
-  { from: "delivery003", to: "umesh", displayName: "Umesh" },
+  { from: "delivery001", to: "firoz", displayName: "Firoz Ahmed" },
+  { from: "delivery002", to: "dharmendra", displayName: "Dharmendra Markande" },
+  { from: "delivery003", to: "umesh", displayName: "Umesh Banjare" },
   { from: "marketing001", to: "rajeshwar", displayName: "P Rajeshwar" },
   { from: "marketing002", to: "niket", displayName: "Niket Deshmukh" },
   { from: "marketing003", to: "raju", displayName: "Raju Rao" }

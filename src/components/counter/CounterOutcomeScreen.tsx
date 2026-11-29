@@ -48,6 +48,9 @@ export function CounterOutcomeScreen() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  // Old dues collected on this visit. Collecting is not an outcome: the counter
+  // still has to be marked order / no order afterwards.
+  const [collected, setCollected] = useState<{ amount: number; receiptNumber?: string } | null>(null);
 
   useEffect(() => {
     if (!partyNumber) return;
@@ -87,13 +90,16 @@ export function CounterOutcomeScreen() {
 
     setBusy(true);
     setMessage("");
+    const collectedNote = collected
+      ? `Old balance collected: ${collected.amount}${collected.receiptNumber ? ` (${collected.receiptNumber})` : ""}`
+      : "";
     try {
       await saveCounterVisit({
         partyNumber,
         partyName: party?.name ?? partyNumber,
         outcome: "NO_ORDER",
         noOrderReason: reason,
-        noOrderNote: note.trim() || undefined
+        noOrderNote: [note.trim(), collectedNote].filter(Boolean).join(" · ") || undefined
       });
       confirm("Counter saved", "Recorded as no order");
       router.replace("/counter" as Route);
@@ -127,22 +133,19 @@ export function CounterOutcomeScreen() {
       const payload = (await response.json().catch(() => ({}))) as { data?: { message?: string; receiptNumber?: string }; message?: string };
       if (!response.ok) throw new Error(payload.data?.message ?? payload.message ?? "Could not record the payment.");
       const receiptNumber = payload.data?.receiptNumber;
-      // The visit still belongs in the day: money came in, no order did.
-      await saveCounterVisit({
-        partyNumber,
-        partyName: party?.name ?? partyNumber,
-        outcome: "NO_ORDER",
-        noOrderReason: "PAYMENT_PENDING",
-        noOrderNote: `Old balance collected: ${amount}${receiptNumber ? ` (${receiptNumber})` : ""}`
-      }).catch(() => undefined);
       confirm(
         labels.paymentRecorded,
         `${labels.received(`₹${amount.toLocaleString("en-IN")}`)}${receiptNumber ? ` · ${labels.receiptNo} ${receiptNumber}` : ""}`,
         receiptNumber ? { label: labels.printReceipt, href: `/receipts/${encodeURIComponent(receiptNumber)}` } : undefined
       );
-      router.replace("/counter" as Route);
+      // Taking money is not the visit's outcome: back to "did they order?",
+      // so the counter is still marked order / no order like any other.
+      setCollected({ amount, receiptNumber });
+      setBalance((current) => (current == null ? current : Math.max(0, Math.round((current - amount) * 100) / 100)));
+      setStep("choose");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not record the payment.");
+    } finally {
       setBusy(false);
     }
   }
@@ -163,6 +166,21 @@ export function CounterOutcomeScreen() {
 
       {step === "choose" ? (
         <>
+          {collected ? (
+            <div className="counter-collected">
+              <Wallet size={16} aria-hidden="true" />
+              <span>
+                {labels.received(`₹${collected.amount.toLocaleString("en-IN")}`)}
+                {collected.receiptNumber ? (
+                  <>
+                    {" · "}
+                    <a href={`/receipts/${encodeURIComponent(collected.receiptNumber)}`}>{collected.receiptNumber}</a>
+                  </>
+                ) : null}
+              </span>
+            </div>
+          ) : null}
+
           <p className="counter-outcome-question">Did this counter place an order?</p>
 
           <button
@@ -177,7 +195,7 @@ export function CounterOutcomeScreen() {
             </div>
           </button>
 
-          {balance != null && balance > 0 ? (
+          {!collected && balance != null && balance > 0 ? (
             <button
               type="button"
               className="counter-choice is-payment"

@@ -15,7 +15,13 @@ export default async function PartiesPage() {
           <p className="eyebrow">{copy.parties.eyebrow}</p>
           <h1>{copy.parties.title}</h1>
         </div>
-        <AddPartyButton variant="primary" />
+        <div className="page-header-actions">
+          {/* A plain link: the sheet is its own printable page, outside the app shell. */}
+          <a className="button secondary" href="/api/qr-sheets" target="_blank" rel="noopener">
+            QR sheets
+          </a>
+          <AddPartyButton variant="primary" />
+        </div>
       </header>
 
       <PartiesTable

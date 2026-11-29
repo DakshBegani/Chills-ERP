@@ -6,6 +6,7 @@ import type { StaffSessionUser } from "@/lib/auth/session";
 import { isNoOrderReason, type CounterVisit } from "@/lib/counter-visits";
 import { localDateKey } from "@/lib/daily-reports";
 import { prisma } from "@/lib/db";
+import { flushFactorySync, queueDsrSync } from "@/lib/factory/factory-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -154,6 +155,8 @@ export async function POST(request: NextRequest) {
       create: { visitDate: date, username: user.username, partyNumber, ...shared },
       update: shared
     });
+    await queueDsrSync(prisma, date, user.username);
+    void flushFactorySync().catch(() => undefined);
 
     return jsonData(serialize(visit));
   } catch (error) {
@@ -182,6 +185,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.counterVisit.delete({ where: { id: visit.id } });
+    await queueDsrSync(prisma, visit.visitDate, visit.username);
+    void flushFactorySync().catch(() => undefined);
     return jsonData({ ok: true });
   } catch (error) {
     return jsonError(error);

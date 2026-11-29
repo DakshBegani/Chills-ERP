@@ -1,56 +1,61 @@
 import type { DailyVehicleReport } from "@prisma/client";
+import { prisma } from "@/lib/db";
 import { factoryDb, factorySyncEnabled } from "@/lib/factory/factory-client";
+import { flushFactorySync, queueDsrSync } from "@/lib/factory/factory-sync";
+import { defaultVehicles } from "@/lib/operations";
 
 /**
- * Mirrors a day's kilometres into the factory's own vehicle log,
- * tbl_vehicle_running_details — one row per vehicle per day:
+ * A day's odometer readings reach the factory in two places:
  *
- *   desp_date · vehicle_code · route_name · helper_name · op_kms · cl_kms
+ *  1. tbl_dsr_header.op_kms / cl_kms — every field person, through the DSR
+ *     job (queued here, rebuilt with the day's visits).
+ *  2. tbl_vehicle_running_details — the transporter km log, delivery carts
+ *     only. Its vehicle_code is a foreign key onto tbl_vehicle_contract, whose
+ *     codes are the tbl_vehiclemaster vehicleid ("1" = CoWFiroz …). Marketing
+ *     staff are not transporters and have no row there.
  *
- * The opening reading creates the row (cl_kms starts equal to op_kms, i.e. zero
- * distance so far, because the column is NOT NULL); the closing reading fills
- * in the real cl_kms. Reopening a day resets cl_kms back to op_kms, so the
- * factory never sees a distance for a day that is open again.
- *
- * vehicle_code is a foreign key into tbl_vehicle_master, which the factory had
- * left empty — so the cart/person is registered there on first use rather than
- * failing the insert. Called fire-and-forget: a factory outage must never stop
- * someone starting their day.
+ * The opening reading creates the row (cl_kms = op_kms, zero distance so far,
+ * since the column is NOT NULL); closing fills cl_kms; reopening resets it.
+ * Fire-and-forget: a factory outage must never stop someone starting their day.
  */
 export async function mirrorVehicleRunning(report: DailyVehicleReport) {
   if (!factorySyncEnabled()) return;
 
+  await queueDsrSync(prisma, report.reportDate, report.username);
+  void flushFactorySync().catch(() => undefined);
+
+  const profile = defaultVehicles.find((vehicle) => vehicle.id === report.vehicleId);
+  if (profile?.kind !== "DELIVERY") return;
+
   const factory = factoryDb();
-  // The app's vehicle label is the factory's code: the carts are CowFiroz /
-  // CoWDharmendra / CowUmesh in both systems, and marketing staff are their
-  // own "vehicle" by name.
-  const vehicleCode = (report.vehicleName || report.vehicleId).slice(0, 50);
+  const [cart] = await factory.$queryRaw<{ vehicleid: number }[]>`
+    SELECT vehicleid FROM tbl_vehiclemaster WHERE LOWER(TRIM(cowaccountname)) = LOWER(${profile.number}) LIMIT 1
+  `;
+  if (!cart) return;
+  const vehicleCode = String(cart.vehicleid);
+  const [contract] = await factory.$queryRaw<{ vehicle_code: string }[]>`
+    SELECT vehicle_code FROM tbl_vehicle_contract WHERE vehicle_code = ${vehicleCode} LIMIT 1
+  `;
+  if (!contract) return;
+
   const date = report.reportDate.toISOString().slice(0, 10);
   const openingKms = report.openingOdometer.toNumber();
   const closingKms = report.closingOdometer?.toNumber() ?? openingKms;
   const helperName = report.helperName?.slice(0, 100) ?? null;
   const routeName = report.displayName.slice(0, 100);
 
-  await factory.$transaction(async (ftx) => {
-    await ftx.$executeRaw`
-      INSERT INTO tbl_vehicle_master (vehicle_code, vehicle_no, is_active)
-      VALUES (${vehicleCode}, ${vehicleCode}, true)
-      ON CONFLICT (vehicle_code) DO NOTHING
+  // One row per vehicle per day. The (desp_date, vehicle_code) index is not
+  // unique, so update-then-insert by hand. A billed row is the office's.
+  const updated = await factory.$executeRaw`
+    UPDATE tbl_vehicle_running_details
+    SET op_kms = ${openingKms}, cl_kms = ${closingKms}, helper_name = ${helperName}, route_name = ${routeName}
+    WHERE desp_date = ${date}::date AND vehicle_code = ${vehicleCode} AND NOT is_billed
+  `;
+  if (!updated) {
+    await factory.$executeRaw`
+      INSERT INTO tbl_vehicle_running_details (desp_date, vehicle_code, route_name, helper_name, op_kms, cl_kms)
+      SELECT ${date}::date, ${vehicleCode}, ${routeName}, ${helperName}, ${openingKms}, ${closingKms}
+      WHERE NOT EXISTS (SELECT 1 FROM tbl_vehicle_running_details WHERE desp_date = ${date}::date AND vehicle_code = ${vehicleCode})
     `;
-
-    // One row per vehicle per day. There is an index on (desp_date,
-    // vehicle_code) but no unique constraint, so the update-then-insert is
-    // done by hand rather than with ON CONFLICT.
-    const updated = await ftx.$executeRaw`
-      UPDATE tbl_vehicle_running_details
-      SET op_kms = ${openingKms}, cl_kms = ${closingKms}, helper_name = ${helperName}, route_name = ${routeName}
-      WHERE desp_date = ${date}::date AND vehicle_code = ${vehicleCode}
-    `;
-    if (!updated) {
-      await ftx.$executeRaw`
-        INSERT INTO tbl_vehicle_running_details (desp_date, vehicle_code, route_name, helper_name, op_kms, cl_kms)
-        VALUES (${date}::date, ${vehicleCode}, ${routeName}, ${helperName}, ${openingKms}, ${closingKms})
-      `;
-    }
-  });
+  }
 }
