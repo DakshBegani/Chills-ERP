@@ -2,6 +2,7 @@ import type { DailyVehicleReport } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { factoryDb, factorySyncEnabled } from "@/lib/factory/factory-client";
 import { flushFactorySync, queueDsrSync } from "@/lib/factory/factory-sync";
+import { effectiveClosingKms, previousUnclosedReport } from "@/lib/factory/closing-kms";
 import { defaultVehicles } from "@/lib/operations";
 
 /**
@@ -16,13 +17,22 @@ import { defaultVehicles } from "@/lib/operations";
  *
  * The opening reading creates the row (cl_kms = op_kms, zero distance so far,
  * since the column is NOT NULL); closing fills cl_kms; reopening resets it.
+ * A day never closed gets the next day's opening as its closing.
  * Fire-and-forget: a factory outage must never stop someone starting their day.
  */
 export async function mirrorVehicleRunning(report: DailyVehicleReport) {
   if (!factorySyncEnabled()) return;
+  await mirrorDay(report);
 
-  await queueDsrSync(prisma, report.reportDate, report.username);
+  // A day that was never closed takes its closing km from this opening, so
+  // re-send it too (see closing-kms.ts).
+  const previous = await previousUnclosedReport(report.username, report.reportDate);
+  if (previous) await mirrorDay(previous);
   void flushFactorySync().catch(() => undefined);
+}
+
+async function mirrorDay(report: DailyVehicleReport) {
+  await queueDsrSync(prisma, report.reportDate, report.username);
 
   const profile = defaultVehicles.find((vehicle) => vehicle.id === report.vehicleId);
   if (profile?.kind !== "DELIVERY") return;
@@ -40,7 +50,7 @@ export async function mirrorVehicleRunning(report: DailyVehicleReport) {
 
   const date = report.reportDate.toISOString().slice(0, 10);
   const openingKms = report.openingOdometer.toNumber();
-  const closingKms = report.closingOdometer?.toNumber() ?? openingKms;
+  const closingKms = await effectiveClosingKms(report);
   const helperName = report.helperName?.slice(0, 100) ?? null;
   const routeName = report.displayName.slice(0, 100);
 

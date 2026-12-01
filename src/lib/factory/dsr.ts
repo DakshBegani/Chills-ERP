@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { factoryDb } from "@/lib/factory/factory-client";
 import { noOrderReasonLabels } from "@/lib/counter-visits";
 import { defaultVehicles } from "@/lib/operations";
+import { effectiveClosingKms } from "@/lib/factory/closing-kms";
 
 /**
  * The factory's Daily Sales Report: one tbl_dsr_header row per field person per
@@ -168,9 +169,12 @@ export async function syncDsrDay(appId: string, ensureProspect: (prospectId: str
   rows.sort((a, b) => a.visitTime.localeCompare(b.visitTime));
 
   const openingKms = report ? report.openingOdometer.toNumber() : 0;
-  // An open day has no distance yet; total_kms is computed from these two.
-  const closingKms = report?.closingOdometer ? report.closingOdometer.toNumber() : openingKms;
+  // No closing entered → the next day's opening (the odometer carries on
+  // overnight); still open today → equal to opening, i.e. zero distance so far.
+  const closingKms = report ? await effectiveClosingKms({ ...report, reportDate: date, username }) : 0;
 
+  // Generous limits: a PgAdmin session holding a lock used to push this past
+  // Prisma's 5 s default, which rolled the whole day back with no error logged.
   return factory.$transaction(async (ftx: Prisma.TransactionClient) => {
     // Once the office has posted the km voucher, the readings it used stay put.
     const [header] = employeeId != null
@@ -200,5 +204,5 @@ export async function syncDsrDay(appId: string, ensureProspect: (prospectId: str
       `;
     }
     return String(header.dsr_id);
-  });
+  }, { maxWait: 15_000, timeout: 60_000 });
 }
