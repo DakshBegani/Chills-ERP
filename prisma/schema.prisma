@@ -464,6 +464,8 @@ model Payment {
   account           String?
   collectedByUserId String
   collectedBy       User               @relation("PaymentCollector", fields: [collectedByUserId], references: [id])
+  /// Staff login that took the money (factory accounts location_id names its cart or person).
+  collectedByUsername String?
   notes             String?
   ledgerEntries     PartyLedgerEntry[]
   createdAt         DateTime           @default(now())

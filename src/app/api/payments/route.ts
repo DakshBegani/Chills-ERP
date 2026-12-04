@@ -79,16 +79,16 @@ export async function POST(request: NextRequest) {
     if (!body.invoiceId) {
       // Collecting older dues: marketing does this too, so it needs only
       // payments:collect, not the billing permission.
-      await requirePermission(request, "payments:collect");
+      const user = await requirePermission(request, "payments:collect");
       if (!body.partyNumber) return jsonData({ message: "Choose a bill or a counter." }, { status: 400 });
       // Older app builds send a single mode/amount instead of tenders.
       const tenders = body.tenders?.length
         ? body.tenders
         : [{ mode: body.mode, amount: body.amount, account: body.account, referenceNumber: body.referenceNumber }];
-      return jsonData(await recordPartyPayment({ partyNumber: body.partyNumber, tenders, notes: body.notes, paymentId: body.paymentId }));
+      return jsonData(await recordPartyPayment({ partyNumber: body.partyNumber, tenders, notes: body.notes, paymentId: body.paymentId, collectedByUsername: user.username }));
     }
-    await requirePermission(request, "invoices:create");
-    return jsonData(await recordPayment({ ...body, invoiceId: body.invoiceId }));
+    const user = await requirePermission(request, "invoices:create");
+    return jsonData(await recordPayment({ ...body, invoiceId: body.invoiceId, collectedByUsername: user.username }));
   } catch (error) {
     return jsonError(error);
   }

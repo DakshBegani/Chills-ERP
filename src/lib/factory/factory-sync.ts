@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { factoryDb, factorySyncEnabled } from "@/lib/factory/factory-client";
 import { dsrJobId, syncDsrDay } from "@/lib/factory/dsr";
 import { pullOpeningStock } from "@/lib/factory/opening-stock";
+import { backfillUtr, writeBillUtr, writeUtr } from "@/lib/factory/utr";
 import { defaultVehicles } from "@/lib/operations";
 import { erpProducts } from "@/lib/products";
 import { invalidateCache } from "@/lib/server-cache";
@@ -69,9 +70,13 @@ const SOURCE_MODULE_APP = "ERP_POS";
  *                       stock, 'Factory' for a marketing order. Never Mobile_PoS.
  *   order_source      — who placed it: cart name, employee name, or 'Factory'.
  *   order_book_no     — NULL.
- * APP_LOCATION below is now used only for tbl_masteraccountstable.location_id.
+ *   delivered_by      — the cart (cowaccountname) that delivers it; NULL when
+ *                       it goes straight from the factory.
+ *   utr_no            — UPI transaction refs paid against the bill (filled
+ *                       once the factory has added the column; see utr.ts).
+ * tbl_masteraccountstable.location_id names who did it: the cart that billed
+ * or collected, the salesperson (e.g. Niket Deshmukh), or 'Factory'.
  */
-const APP_LOCATION = "Mobile_PoS";
 /** Stock sitting at the works, i.e. not on a cart. Only ever a stock location. */
 const FACTORY_LOCATION = process.env.FACTORY_LOCATION_ID?.trim() || "Factory";
 const STATUS_COMPLETED = "DeliveryAccountsCompleted";
@@ -146,6 +151,7 @@ export function flushFactorySync() {
         return false;
       });
       if (openingChanged) invalidateCache("erp:stock", "erp:bootstrap");
+      await backfillUtr().catch((error) => console.error("[factory-sync] utr_no backfill failed:", error));
     } while (rerunRequested);
   })().finally(() => {
     flushPromise = null;
@@ -280,6 +286,11 @@ async function orderPlacedBy(notes: string | null): Promise<{ source: string; ca
   } catch {
     username = undefined;
   }
+  return staffAsFactoryName(username);
+}
+
+/** A staff login as the factory names it: cart → cowaccountname, marketing → employee_name, else 'Factory'. */
+async function staffAsFactoryName(username: string | null | undefined): Promise<{ source: string; cart: string | null }> {
   const account = username
     ? await prisma.staffAccount.findUnique({ where: { username }, select: { role: true, vehicleId: true } })
     : null;
@@ -321,8 +332,8 @@ async function syncOrder(orderId: string, existingRef: string | null) {
 
   return factory.$transaction(async (ftx) => {
     const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
-      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, status, created_at, desp_type, location_id, source_module, order_source)
-      VALUES (nextval('tbl_order_header_order_no_seq'), NULL, ${factoryDate(order.orderDate)}::date, ${order.party.name}, ${STATUS_RECEIVED}, NOW(), 2, ${stockFrom}, ${SOURCE_MODULE_APP}, ${placedBy.source})
+      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, status, created_at, desp_type, location_id, source_module, order_source, delivered_by)
+      VALUES (nextval('tbl_order_header_order_no_seq'), NULL, ${factoryDate(order.orderDate)}::date, ${order.party.name}, ${STATUS_RECEIVED}, NOW(), 2, ${stockFrom}, ${SOURCE_MODULE_APP}, ${placedBy.source}, ${placedBy.cart})
       RETURNING order_no
     `;
     await insertOrderDetails(ftx, header.order_no, lines);
@@ -371,6 +382,9 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
   // reports read this straight from dispatch_location.
   const vehicleNumber = invoice.order?.assignedVehicle?.vehicleNumber;
   const dispatchLocation = vehicleNumber && vehicleIdByCartName.has(vehicleNumber.toLowerCase()) ? vehicleNumber : vehicleNumber ?? FACTORY_LOCATION;
+  const deliveredBy = vehicleNumber && vehicleIdByCartName.has(vehicleNumber.toLowerCase()) ? vehicleNumber : null;
+  // Who the Sales entry belongs to: the cart that billed it, else whoever booked it.
+  const accountsLocation = deliveredBy ?? placedBy.source;
 
   // The matching factory order (written by the ORDER job), if there is one.
   const orderJob = invoice.orderId
@@ -379,12 +393,12 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
 
   const transactionDate = factoryDate(invoice.invoiceDate);
 
-  return factory.$transaction(async (ftx) => {
+  const ref = await factory.$transaction(async (ftx) => {
     // 1. Party owes the business: debit party, credit Sales.
     //    source_module = 'APP' is what marks this as ours, so no entry_source.
     const [entry] = await ftx.$queryRaw<{ id: number }[]>`
       INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
-      VALUES (nextval('tbl_masteraccountstable_id_seq'), ${transactionDate}::date, ${invoice.party.name}, 'Sales', ${details}, ${Number(invoice.totalAmount)}, ${APP_LOCATION}, ${SOURCE_MODULE_APP})
+      VALUES (nextval('tbl_masteraccountstable_id_seq'), ${transactionDate}::date, ${invoice.party.name}, 'Sales', ${details}, ${Number(invoice.totalAmount)}, ${accountsLocation}, ${SOURCE_MODULE_APP})
       RETURNING id
     `;
 
@@ -395,7 +409,8 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
           UPDATE tbl_order_header
           SET bill_no = ${invoice.invoiceNumber}, status = ${STATUS_COMPLETED},
               dispatch_date = ${transactionDate}::date, dispatch_location = ${dispatchLocation},
-              location_id = ${dispatchLocation}, source_module = ${SOURCE_MODULE_APP}, order_book_no = NULL
+              location_id = ${dispatchLocation}, source_module = ${SOURCE_MODULE_APP}, order_book_no = NULL,
+              delivered_by = ${deliveredBy}
           WHERE order_no = ${Number(orderJob.factoryRef)}
         `
       : 0;
@@ -408,8 +423,8 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
       // Bill without a mirrored order (e.g. pre-integration order): write the
       // completed order directly so the stock still moves.
       const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
-        INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, bill_no, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, source_module, order_source)
-        VALUES (nextval('tbl_order_header_order_no_seq'), NULL, ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${dispatchLocation}, ${SOURCE_MODULE_APP}, ${placedBy.source})
+        INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, bill_no, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, source_module, order_source, delivered_by)
+        VALUES (nextval('tbl_order_header_order_no_seq'), NULL, ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${dispatchLocation}, ${SOURCE_MODULE_APP}, ${placedBy.source}, ${deliveredBy})
         RETURNING order_no
       `;
       await insertOrderDetails(ftx, header.order_no, lines);
@@ -417,6 +432,8 @@ async function syncInvoice(invoiceId: string, existingRef: string | null) {
 
     return String(entry.id);
   });
+  await writeBillUtr(invoice.invoiceNumber).catch((error) => console.error("[factory-sync] utr_no write failed:", error));
+  return ref;
 }
 
 /* ------------------------------------------------------------------ */
@@ -456,7 +473,10 @@ function paymentDebitAccount(mode: string, account: string | null) {
 async function syncPayment(paymentId: string, existingRef: string | null) {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId },
-    include: { party: true, invoice: { select: { invoiceNumber: true } } }
+    include: {
+      party: true,
+      invoice: { select: { invoiceNumber: true, order: { select: { notes: true, assignedVehicle: { select: { vehicleNumber: true } } } } } }
+    }
   });
   if (!payment) throw new Error("Payment no longer exists in the app database.");
 
@@ -482,12 +502,32 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
   `;
   if (posted.length) return String(posted[0].id);
 
+  const location = await paymentLocation(payment);
   const [entry] = await factory.$queryRaw<{ id: number }[]>`
     INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
-    VALUES (nextval('tbl_masteraccountstable_id_seq'), ${factoryDate(payment.paymentDate)}::date, ${debitAccount}, ${payment.party.name}, ${details}, ${Number(payment.amount)}, ${APP_LOCATION}, ${SOURCE_MODULE_APP})
+    VALUES (nextval('tbl_masteraccountstable_id_seq'), ${factoryDate(payment.paymentDate)}::date, ${debitAccount}, ${payment.party.name}, ${details}, ${Number(payment.amount)}, ${location}, ${SOURCE_MODULE_APP})
     RETURNING id
   `;
+  await writeUtr(entry.id, payment.referenceNumber, payment.invoice?.invoiceNumber ?? null).catch((error) => {
+    console.error("[factory-sync] utr_no write failed:", error);
+  });
   return String(entry.id);
+}
+
+/**
+ * tbl_masteraccountstable.location_id for a payment: who took the money. The
+ * collector's login when it was recorded; for older payments, the cart that
+ * delivered the bill or whoever booked it; otherwise 'Factory'.
+ */
+async function paymentLocation(payment: {
+  collectedByUsername: string | null;
+  invoice: { order: { notes: string | null; assignedVehicle: { vehicleNumber: string } | null } | null } | null;
+}) {
+  if (payment.collectedByUsername) return (await staffAsFactoryName(payment.collectedByUsername)).source;
+  const cart = payment.invoice?.order?.assignedVehicle?.vehicleNumber;
+  if (cart && vehicleIdByCartName.has(cart.toLowerCase())) return cart;
+  if (payment.invoice?.order) return (await orderPlacedBy(payment.invoice.order.notes)).source;
+  return FACTORY_LOCATION;
 }
 
 /* ------------------------------------------------------------------ */
@@ -522,10 +562,10 @@ async function syncVehicleLoad(stockTransactionId: string, existingRef: string |
 
   return factory.$transaction(async (ftx) => {
     const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
-      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, source_module, order_source)
+      INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, source_module, order_source, delivered_by)
       VALUES (nextval('tbl_order_header_order_no_seq'), NULL, ${transactionDate}::date,
               ${into ? cartName : FACTORY_LOCATION}, ${into ? FACTORY_LOCATION : cartName},
-              ${transactionDate}::date, ${STATUS_RECEIVED}, NOW(), 2, ${into ? FACTORY_LOCATION : cartName}, ${SOURCE_MODULE_APP}, ${cartName})
+              ${transactionDate}::date, ${STATUS_RECEIVED}, NOW(), 2, ${into ? FACTORY_LOCATION : cartName}, ${SOURCE_MODULE_APP}, ${cartName}, ${cartName})
       RETURNING order_no
     `;
     await insertOrderDetails(ftx, header.order_no, [{ item, qty: boxes, rate: 0 }]);

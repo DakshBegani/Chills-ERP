@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     const user = await requirePermission(request, "invoices:create");
     const body = (await request.json()) as CreateSaleInput;
     assertVehicleScope(user, (body as { vehicleId?: string }).vehicleId);
-    return jsonData(await createSale(body));
+    return jsonData(await createSale(body, user.username));
   } catch (error) {
     return jsonError(error);
   }

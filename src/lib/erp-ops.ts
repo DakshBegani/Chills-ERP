@@ -136,7 +136,7 @@ export async function vehicleStock(vehicleId: string, client: Prisma.Transaction
  * creates the invoice, deducts vehicle stock, freezes the party's old balance and marks the order billed.
  * Safe to retry: an order that is already billed returns its existing invoice.
  */
-export async function createSale(input: CreateSaleInput) {
+export async function createSale(input: CreateSaleInput, collectedByUsername?: string) {
   const lines = input.items.filter((item) => item.boxes > 0);
   if (!lines.length) throw new BusinessRuleError("Add at least one box before generating the invoice.", 400);
 
@@ -312,7 +312,8 @@ export async function createSale(input: CreateSaleInput) {
           paymentMode: paymentModeMap[tender.mode] ?? PrismaPaymentMode.CASH,
           account: tender.account || null,
           referenceNumber: tender.referenceNumber || null,
-          collectedByUserId: userId
+          collectedByUserId: userId,
+          collectedByUsername: collectedByUsername ?? null
         },
         select: { id: true }
       });
@@ -362,6 +363,8 @@ export async function recordPartyPayment(input: {
   notes?: string;
   /** Client-generated, so a retried request cannot collect twice. */
   paymentId?: string;
+  /** Staff login taking the money. */
+  collectedByUsername?: string;
 }) {
   const userId = await getDefaultUserId();
   const tenders = input.tenders
@@ -400,7 +403,8 @@ export async function recordPartyPayment(input: {
           account: tender.account || null,
           referenceNumber: tender.referenceNumber || null,
           notes: input.notes || "Old balance collected at the counter",
-          collectedByUserId: userId
+          collectedByUserId: userId,
+          collectedByUsername: input.collectedByUsername ?? null
         },
         select: { id: true }
       });
@@ -415,7 +419,7 @@ export async function recordPartyPayment(input: {
 }
 
 /** Append-only payment: inserts one row and recomputes the invoice totals. Never rewrites the invoice. */
-export async function recordPayment(input: { invoiceId: string; amount: number; mode: PaymentMode; account?: string; referenceNumber?: string; notes?: string; paymentId?: string }) {
+export async function recordPayment(input: { invoiceId: string; amount: number; mode: PaymentMode; account?: string; referenceNumber?: string; notes?: string; paymentId?: string; collectedByUsername?: string }) {
   const userId = await getDefaultUserId();
   const invoiceId = await prisma.$transaction(async (tx) => {
     const [invoice] = await tx.$queryRaw<{ id: string; partyId: string; totalAmount: Prisma.Decimal; paidAmount: Prisma.Decimal }[]>`
@@ -440,7 +444,8 @@ export async function recordPayment(input: { invoiceId: string; amount: number; 
         account: input.account || null,
         referenceNumber: input.referenceNumber || null,
         notes: input.notes || null,
-        collectedByUserId: userId
+        collectedByUserId: userId,
+        collectedByUsername: input.collectedByUsername ?? null
       },
       select: { id: true }
     });
