@@ -22,17 +22,24 @@ import { defaultVehicles } from "@/lib/operations";
  */
 export async function mirrorVehicleRunning(report: DailyVehicleReport) {
   if (!factorySyncEnabled()) return;
-  await mirrorDay(report);
-
   // A day that was never closed takes its closing km from this opening, so
   // re-send it too (see closing-kms.ts).
   const previous = await previousUnclosedReport(report.username, report.reportDate);
-  if (previous) await mirrorDay(previous);
+  const days = previous ? [report, previous] : [report];
+
+  // The DSR header first, for every day: a failure in the km log below must
+  // not stop the DSR picking up the right closing km.
+  for (const day of days) await queueDsrSync(prisma, day.reportDate, day.username);
   void flushFactorySync().catch(() => undefined);
+
+  for (const day of days) {
+    await mirrorRunningDetails(day).catch((error) => {
+      console.error(`[factory-sync] vehicle running ${day.username} ${day.reportDate.toISOString().slice(0, 10)} failed:`, error);
+    });
+  }
 }
 
-async function mirrorDay(report: DailyVehicleReport) {
-  await queueDsrSync(prisma, report.reportDate, report.username);
+async function mirrorRunningDetails(report: DailyVehicleReport) {
 
   const profile = defaultVehicles.find((vehicle) => vehicle.id === report.vehicleId);
   if (profile?.kind !== "DELIVERY") return;
@@ -42,9 +49,11 @@ async function mirrorDay(report: DailyVehicleReport) {
     SELECT vehicleid FROM tbl_vehiclemaster WHERE LOWER(TRIM(cowaccountname)) = LOWER(${profile.number}) LIMIT 1
   `;
   if (!cart) return;
-  const vehicleCode = String(cart.vehicleid);
-  const [contract] = await factory.$queryRaw<{ vehicle_code: string }[]>`
-    SELECT vehicle_code FROM tbl_vehicle_contract WHERE vehicle_code = ${vehicleCode} LIMIT 1
+  // vehicle_code is an integer column (it was text until Dec 2026); compare
+  // as text so either type works, and insert a number.
+  const vehicleCode = Number(cart.vehicleid);
+  const [contract] = await factory.$queryRaw<{ found: number }[]>`
+    SELECT 1 AS found FROM tbl_vehicle_contract WHERE vehicle_code::text = ${String(vehicleCode)} LIMIT 1
   `;
   if (!contract) return;
 
@@ -59,13 +68,13 @@ async function mirrorDay(report: DailyVehicleReport) {
   const updated = await factory.$executeRaw`
     UPDATE tbl_vehicle_running_details
     SET op_kms = ${openingKms}, cl_kms = ${closingKms}, helper_name = ${helperName}, route_name = ${routeName}
-    WHERE desp_date = ${date}::date AND vehicle_code = ${vehicleCode} AND NOT is_billed
+    WHERE desp_date = ${date}::date AND vehicle_code::text = ${String(vehicleCode)} AND NOT is_billed
   `;
   if (!updated) {
     await factory.$executeRaw`
       INSERT INTO tbl_vehicle_running_details (desp_date, vehicle_code, route_name, helper_name, op_kms, cl_kms)
-      SELECT ${date}::date, ${vehicleCode}, ${routeName}, ${helperName}, ${openingKms}, ${closingKms}
-      WHERE NOT EXISTS (SELECT 1 FROM tbl_vehicle_running_details WHERE desp_date = ${date}::date AND vehicle_code = ${vehicleCode})
+      SELECT ${date}::date, ${vehicleCode}::integer, ${routeName}, ${helperName}, ${openingKms}, ${closingKms}
+      WHERE NOT EXISTS (SELECT 1 FROM tbl_vehicle_running_details WHERE desp_date = ${date}::date AND vehicle_code::text = ${String(vehicleCode)})
     `;
   }
 }
