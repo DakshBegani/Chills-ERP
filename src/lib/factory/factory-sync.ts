@@ -3,7 +3,6 @@ import { prisma } from "@/lib/db";
 import { factoryDb, factorySyncEnabled } from "@/lib/factory/factory-client";
 import { dsrJobId, syncDsrDay } from "@/lib/factory/dsr";
 import { pullOpeningStock } from "@/lib/factory/opening-stock";
-import { backfillUtr, writeBillUtr, writeUtr } from "@/lib/factory/utr";
 import { defaultVehicles } from "@/lib/operations";
 import { erpProducts } from "@/lib/products";
 import { invalidateCache } from "@/lib/server-cache";
@@ -24,11 +23,12 @@ import { invalidateCache } from "@/lib/server-cache";
  *
  *   App → factory
  *   - order placed          → tbl_order_header/details, status OrderReceived
- *   - bill generated        → header gets bill_no, dispatch_location = cart,
- *                             status DeliveryAccountsCompleted (this is what
- *                             reduces the cart's stock in factory reports);
- *                             accounts entry debit party / credit Sales
- *   - payment received      → accounts entry debit cash-or-UPI / credit party
+ *   - bill generated        → tbl_pos_staging_header/details ('BILL', with
+ *                             the cash/online taken on it). The office screens
+ *                             it and fn_post_pos_van writes the completed order
+ *                             and the accounts entries.
+ *   - payment received      → on the bill's staging row, or its own 'RECEIPT'
+ *                             staging row (old balance, later payments)
  *   - stock loaded in app   → "transfer order": party_name = cart,
  *                             dispatch_location = Factory (and the reverse for
  *                             stock taken off the cart)
@@ -48,11 +48,9 @@ export type FactorySyncKind = "ORDER" | "INVOICE" | "PAYMENT" | "VEHICLE_LOAD" |
 
 /*
  * tbl_order_details.entry_source for lines the app writes (the header no
- * longer has this column). Older lines say "Application"; both mean the app,
- * so re-billing an order replaces either.
+ * longer has this column).
  */
 const ENTRY_SOURCE_APP = "Mobile_PoS";
-const ENTRY_SOURCE_APP_LEGACY = "Application";
 /*
  * The factory's own code for this app in tbl_source_modules ("Chills ERP App").
  * tbl_masteraccountstable.source_module is a foreign key onto that table, so
@@ -72,14 +70,12 @@ const SOURCE_MODULE_APP = "ERP_POS";
  *   order_book_no     — NULL.
  *   delivered_by      — the cart (cowaccountname) that delivers it; NULL when
  *                       it goes straight from the factory.
- *   utr_no            — UPI transaction refs paid against the bill (filled
- *                       once the factory has added the column; see utr.ts).
- * tbl_masteraccountstable.location_id names who did it: the cart that billed
- * or collected, the salesperson (e.g. Niket Deshmukh), or 'Factory'.
+ * Billed orders are written by fn_post_pos_van from the staging tables, not here.
+ * Staging location_id names who did it: the cart that billed or collected,
+ * the salesperson (e.g. Niket Deshmukh), or 'Factory'. Never Mobile_PoS.
  */
 /** Stock sitting at the works, i.e. not on a cart. Only ever a stock location. */
 const FACTORY_LOCATION = process.env.FACTORY_LOCATION_ID?.trim() || "Factory";
-const STATUS_COMPLETED = "DeliveryAccountsCompleted";
 /** Stock loads are filed as received, not completed; the factory closes them in its own workflow. */
 const STATUS_RECEIVED = "OrderReceived";
 const MAX_ATTEMPTS = 10;
@@ -151,7 +147,6 @@ export function flushFactorySync() {
         return false;
       });
       if (openingChanged) invalidateCache("erp:stock", "erp:bootstrap");
-      await backfillUtr().catch((error) => console.error("[factory-sync] utr_no backfill failed:", error));
     } while (rerunRequested);
   })().finally(() => {
     flushPromise = null;
@@ -209,7 +204,8 @@ export async function factorySyncStatus() {
 
 async function runJob(kind: FactorySyncKind, appId: string, existingRef: string | null) {
   if (kind === "ORDER") return syncOrder(appId, existingRef);
-  if (kind === "INVOICE") return syncInvoice(appId, existingRef);
+  // Re-staged on every run: the row is rewritten while the office has not posted it.
+  if (kind === "INVOICE") return syncInvoice(appId);
   if (kind === "VEHICLE_LOAD") return syncVehicleLoad(appId, existingRef);
   if (kind === "PROSPECT") return syncProspect(appId, existingRef);
   if (kind === "PAYMENT") return syncPayment(appId, existingRef);
@@ -342,115 +338,31 @@ async function syncOrder(orderId: string, existingRef: string | null) {
 }
 
 /* ------------------------------------------------------------------ */
-/* INVOICE → accounts entry + completed order (which IS the stock out)  */
-/* ------------------------------------------------------------------ */
-
-async function syncInvoice(invoiceId: string, existingRef: string | null) {
-  const invoice = await prisma.invoice.findUnique({
-    where: { id: invoiceId },
-    include: {
-      party: true,
-      order: { include: { assignedVehicle: true } },
-      items: { include: { product: true } }
-    }
-  });
-  if (!invoice) throw new Error("Invoice no longer exists in the app database.");
-  const placedBy = await orderPlacedBy(invoice.order?.notes ?? null);
-
-  const factory = factoryDb();
-  // The bill number alone — the accountants read this column, and the number
-  // already says which cart sold it (CwF-001 = Firoz's first bill).
-  const details = invoice.invoiceNumber;
-
-  // Idempotent: one Sales entry per bill number.
-  const posted = existingRef
-    ? [{ id: Number(existingRef) }]
-    : await factory.$queryRaw<{ id: number }[]>`
-        SELECT id FROM tbl_masteraccountstable WHERE details = ${details} AND credit_account = 'Sales' LIMIT 1
-      `;
-  if (posted.length) return String(posted[0].id);
-
-  const lines = invoice.items
-    .filter((item) => item.quantityBoxes > 0)
-    .map((item) => ({
-      item: itemNameFor(item.product.sku, item.product.invoicePrintName),
-      qty: item.quantityBoxes,
-      rate: Number(item.rate)
-    }));
-
-  // Billing from a cart means the boxes leave that cart — the factory's stock
-  // reports read this straight from dispatch_location.
-  const vehicleNumber = invoice.order?.assignedVehicle?.vehicleNumber;
-  const dispatchLocation = vehicleNumber && vehicleIdByCartName.has(vehicleNumber.toLowerCase()) ? vehicleNumber : vehicleNumber ?? FACTORY_LOCATION;
-  const deliveredBy = vehicleNumber && vehicleIdByCartName.has(vehicleNumber.toLowerCase()) ? vehicleNumber : null;
-  // Who the Sales entry belongs to: the cart that billed it, else whoever booked it.
-  const accountsLocation = deliveredBy ?? placedBy.source;
-
-  // The matching factory order (written by the ORDER job), if there is one.
-  const orderJob = invoice.orderId
-    ? await prisma.factorySyncJob.findUnique({ where: { kind_appId: { kind: "ORDER", appId: invoice.orderId } }, select: { factoryRef: true } })
-    : null;
-
-  const transactionDate = factoryDate(invoice.invoiceDate);
-
-  const ref = await factory.$transaction(async (ftx) => {
-    // 1. Party owes the business: debit party, credit Sales.
-    //    source_module = 'APP' is what marks this as ours, so no entry_source.
-    const [entry] = await ftx.$queryRaw<{ id: number }[]>`
-      INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
-      VALUES (nextval('tbl_masteraccountstable_id_seq'), ${transactionDate}::date, ${invoice.party.name}, 'Sales', ${details}, ${Number(invoice.totalAmount)}, ${accountsLocation}, ${SOURCE_MODULE_APP})
-      RETURNING id
-    `;
-
-    // 2. Complete the factory order so their stock engine counts the outflow.
-    // The factory may have cleared old orders, so only update one that is still there.
-    const updated = orderJob?.factoryRef
-      ? await ftx.$executeRaw`
-          UPDATE tbl_order_header
-          SET bill_no = ${invoice.invoiceNumber}, status = ${STATUS_COMPLETED},
-              dispatch_date = ${transactionDate}::date, dispatch_location = ${dispatchLocation},
-              location_id = ${dispatchLocation}, source_module = ${SOURCE_MODULE_APP}, order_book_no = NULL,
-              delivered_by = ${deliveredBy}
-          WHERE order_no = ${Number(orderJob.factoryRef)}
-        `
-      : 0;
-    if (updated) {
-      const orderNo = Number(orderJob!.factoryRef);
-      // Billed quantities are the truth (partial delivery edits what was ordered).
-      await ftx.$executeRaw`DELETE FROM tbl_order_details WHERE order_no = ${orderNo} AND entry_source IN (${ENTRY_SOURCE_APP}, ${ENTRY_SOURCE_APP_LEGACY})`;
-      await insertOrderDetails(ftx, orderNo, lines);
-    } else {
-      // Bill without a mirrored order (e.g. pre-integration order): write the
-      // completed order directly so the stock still moves.
-      const [header] = await ftx.$queryRaw<{ order_no: number }[]>`
-        INSERT INTO tbl_order_header (order_no, order_book_no, order_date, party_name, bill_no, dispatch_location, dispatch_date, status, created_at, desp_type, location_id, source_module, order_source, delivered_by)
-        VALUES (nextval('tbl_order_header_order_no_seq'), NULL, ${transactionDate}::date, ${invoice.party.name}, ${invoice.invoiceNumber}, ${dispatchLocation}, ${transactionDate}::date, ${STATUS_COMPLETED}, NOW(), 2, ${dispatchLocation}, ${SOURCE_MODULE_APP}, ${placedBy.source}, ${deliveredBy})
-        RETURNING order_no
-      `;
-      await insertOrderDetails(ftx, header.order_no, lines);
-    }
-
-    return String(entry.id);
-  });
-  await writeBillUtr(invoice.invoiceNumber).catch((error) => console.error("[factory-sync] utr_no write failed:", error));
-  return ref;
-}
-
-/* ------------------------------------------------------------------ */
-/* PAYMENT → debit cash/bank, credit party                              */
+/* BILLS AND MONEY → tbl_pos_staging_header / tbl_pos_staging_details   */
 /* ------------------------------------------------------------------ */
 
 /*
- * Every debit_account and credit_account in tbl_masteraccountstable is a
- * foreign key onto tbl_ledgermaster(account_name), so these strings are not
- * ours to invent — the app used to post "UPI Mahavir" and "Cash Account
- * Factory", neither of which is a real ledger account.
+ * Bills and payments do not touch the factory's books directly. They land in
+ * the staging tables; the office screens them and runs fn_post_pos_van, which
+ * writes tbl_order_header/details and tbl_masteraccountstable itself.
  *
- * The UI keeps the short names the collectors know (Vaishali, Mahavir, CBI);
- * they are translated to the ledger's own wording here, at the boundary.
+ *   one bill    → header entry_type 'BILL' (pos_order_id = invoice id) with the
+ *                 items, plus the cash and online money taken with it
+ *   other money → header entry_type 'RECEIPT' (pos_order_id = payment id):
+ *                 old-balance collections, payments after the bill was posted,
+ *                 or a second online account on the same bill (a header holds
+ *                 only one online_account)
+ *
+ * A row is ours to rewrite only while post_status = 'Pending'. Each PAYMENT
+ * job's factoryRef records which staging row carries it: the bill's id when
+ * it was folded into the bill, its own id when it became a receipt.
  */
-const LEDGER_CASH_ACCOUNT = "Cash Accounts Factory";
-/** Where non-cash money lands when no specific account is named. */
+const STAGING_PENDING = "Pending";
+
+/*
+ * online_account must be a tbl_ledgermaster account_name (fn_post_pos_van
+ * posts it as debit_account). The UI keeps the short names collectors know.
+ */
 const LEDGER_BANK_ACCOUNT = "CBI-Current";
 const LEDGER_ACCOUNT_BY_UPI: Record<string, string> = {
   Vaishali: "Vaishali Begani CBI Account",
@@ -458,66 +370,177 @@ const LEDGER_ACCOUNT_BY_UPI: Record<string, string> = {
   CBI: "CBI-Current"
 };
 
-function paymentDebitAccount(mode: string, account: string | null) {
-  if (mode === "CASH") return LEDGER_CASH_ACCOUNT;
+function onlineLedgerAccount(mode: string, account: string | null) {
   if (mode === "UPI") {
     const ledgerAccount = account ? LEDGER_ACCOUNT_BY_UPI[account] : undefined;
-    // Better a clear message here than a foreign key violation from Postgres.
     if (!ledgerAccount) throw new Error(`UPI account "${account ?? "(none)"}" has no ledger account. Add it to LEDGER_ACCOUNT_BY_UPI.`);
     return ledgerAccount;
   }
-  // Cheques and card settlements reach the current account; so does anything else.
+  // Cheques and card settlements reach the current account.
   return LEDGER_BANK_ACCOUNT;
 }
 
+const money = (value: number) => Math.round(value * 100) / 100;
+const utrList = (refs: (string | null)[]) => [...new Set(refs.map((ref) => ref?.trim()).filter(Boolean))].join(", ").slice(0, 50) || null;
+
+type StagedPayment = { id: string; paymentMode: string; account: string | null; amount: Prisma.Decimal; referenceNumber: string | null };
+
+/** Stage (or re-stage, while still Pending) one bill. Returns its pos_order_id. */
+async function stageInvoice(invoiceId: string): Promise<string> {
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    include: {
+      party: true,
+      order: { include: { assignedVehicle: true } },
+      items: { include: { product: true } },
+      payments: { orderBy: { createdAt: "asc" } }
+    }
+  });
+  if (!invoice) throw new Error("Invoice no longer exists in the app database.");
+  const posId = invoice.id;
+
+  // The cart it was billed from; a bill made at the office leaves the factory.
+  const vehicleNumber = invoice.order?.assignedVehicle?.vehicleNumber;
+  const location = vehicleNumber && vehicleIdByCartName.has(vehicleNumber.toLowerCase()) ? vehicleNumber : FACTORY_LOCATION;
+
+  const lines = invoice.items
+    .filter((item) => item.quantityBoxes > 0)
+    .map((item) => ({
+      item: itemNameFor(item.product.sku, item.product.invoicePrintName),
+      qty: item.quantityBoxes,
+      rate: Number(item.rate),
+      bbd: Number(item.discountRate),
+      amount: Number(item.lineTotal)
+    }));
+  if (!lines.length) throw new Error(`Bill ${invoice.invoiceNumber} has no items.`);
+
+  // Money that travels on the bill row: payments not already carried by a receipt row.
+  const jobs = await prisma.factorySyncJob.findMany({
+    where: { kind: "PAYMENT", appId: { in: invoice.payments.map((p) => p.id) } },
+    select: { appId: true, factoryRef: true }
+  });
+  const carriedElsewhere = new Set(jobs.filter((job) => job.factoryRef && job.factoryRef !== posId).map((job) => job.appId));
+  const free = invoice.payments.filter((payment) => !carriedElsewhere.has(payment.id));
+  const cash = free.filter((payment) => payment.paymentMode === "CASH");
+  const online = free.filter((payment) => payment.paymentMode !== "CASH");
+  const onlineAccount = online.length ? onlineLedgerAccount(online[0].paymentMode, online[0].account) : null;
+  const onBill = online.filter((payment) => onlineLedgerAccount(payment.paymentMode, payment.account) === onlineAccount);
+  const folded: StagedPayment[] = [...cash, ...onBill];
+
+  const factory = factoryDb();
+  const status = await factory.$transaction(async (ftx) => {
+    const [existing] = await ftx.$queryRaw<{ post_status: string }[]>`
+      SELECT post_status FROM tbl_pos_staging_header WHERE pos_order_id = ${posId} FOR UPDATE
+    `;
+    if (existing && existing.post_status !== STAGING_PENDING) return existing.post_status;
+
+    const header = {
+      location,
+      partyName: invoice.party.name.slice(0, 150),
+      billNo: invoice.invoiceNumber,
+      billDate: factoryDate(invoice.invoiceDate),
+      billAmt: money(Number(invoice.totalAmount)),
+      cashAmt: money(cash.reduce((total, p) => total + Number(p.amount), 0)),
+      onlineAmt: money(onBill.reduce((total, p) => total + Number(p.amount), 0)),
+      utr: utrList(onBill.map((p) => p.referenceNumber))
+    };
+    if (existing) {
+      await ftx.$executeRaw`
+        UPDATE tbl_pos_staging_header
+        SET location_id = ${header.location}, party_name = ${header.partyName}, bill_no = ${header.billNo},
+            bill_date = ${header.billDate}::date, bill_amt = ${header.billAmt}, cash_amt = ${header.cashAmt},
+            online_amt = ${header.onlineAmt}, online_account = ${onlineAccount}, utr_no = ${header.utr}
+        WHERE pos_order_id = ${posId}
+      `;
+      await ftx.$executeRaw`DELETE FROM tbl_pos_staging_details WHERE pos_order_id = ${posId}`;
+    } else {
+      await ftx.$executeRaw`
+        INSERT INTO tbl_pos_staging_header
+          (pos_order_id, location_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt, online_account, utr_no, source_module)
+        VALUES (${posId}, ${header.location}, ${header.partyName}, ${header.billNo}, ${header.billDate}::date, 'BILL',
+                ${header.billAmt}, ${header.cashAmt}, ${header.onlineAmt}, ${onlineAccount}, ${header.utr}, ${SOURCE_MODULE_APP})
+      `;
+    }
+    for (const line of lines) {
+      await ftx.$executeRaw`
+        INSERT INTO tbl_pos_staging_details (pos_order_id, item_name, qty, rate, bbd, line_amt)
+        VALUES (${posId}, ${line.item}, ${line.qty}, ${line.rate}, ${line.bbd}, ${line.amount})
+      `;
+    }
+
+    // The booking mirrored as an open order is now this bill; fn_post_pos_van
+    // creates the completed order, so drop the open one rather than leave a
+    // duplicate waiting forever. Only if the factory has not touched it.
+    const orderJob = invoice.orderId
+      ? await prisma.factorySyncJob.findUnique({ where: { kind_appId: { kind: "ORDER", appId: invoice.orderId } }, select: { factoryRef: true } })
+      : null;
+    const orderNo = Number(orderJob?.factoryRef);
+    if (Number.isFinite(orderNo) && orderNo > 0) {
+      await ftx.$executeRaw`
+        DELETE FROM tbl_order_header
+        WHERE order_no = ${orderNo} AND status = ${STATUS_RECEIVED} AND source_module = ${SOURCE_MODULE_APP} AND bill_no IS NULL
+      `;
+    }
+    return STAGING_PENDING;
+  });
+
+  if (status !== STAGING_PENDING) {
+    // Posted (or cancelled) by the office: the books are theirs now. Money
+    // arriving later goes in as receipts; an edited bill cannot follow.
+    return posId;
+  }
+  if (folded.length) {
+    await prisma.factorySyncJob.updateMany({
+      where: { kind: "PAYMENT", appId: { in: folded.map((p) => p.id) } },
+      data: { status: "SYNCED", factoryRef: posId, lastError: null }
+    });
+  }
+  return posId;
+}
+
+async function syncInvoice(invoiceId: string) {
+  return stageInvoice(invoiceId);
+}
+
 async function syncPayment(paymentId: string, existingRef: string | null) {
+  if (existingRef) return existingRef;
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId },
     include: {
       party: true,
-      invoice: { select: { invoiceNumber: true, order: { select: { notes: true, assignedVehicle: { select: { vehicleNumber: true } } } } } }
+      invoice: { select: { id: true, invoiceNumber: true, order: { select: { notes: true, assignedVehicle: { select: { vehicleNumber: true } } } } } }
     }
   });
   if (!payment) throw new Error("Payment no longer exists in the app database.");
 
-  // The job's factoryRef is the record of having posted this payment. It has
-  // to carry the weight here: with details holding only the bill number, a
-  // cash+UPI split puts two rows on the same bill and the text alone can no
-  // longer identify one of them.
-  if (existingRef) return existingRef;
+  // Money taken against a bill rides on the bill's row while it is Pending.
+  if (payment.invoice) {
+    await stageInvoice(payment.invoice.id);
+    const job = await prisma.factorySyncJob.findUnique({ where: { kind_appId: { kind: "PAYMENT", appId: payment.id } }, select: { factoryRef: true } });
+    if (job?.factoryRef) return job.factoryRef;
+  }
 
-  const factory = factoryDb();
-  // A bill identifies itself by its number; a collection against older dues
-  // carries the receipt the shop was given.
-  const details = payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? "On account";
-  const debitAccount = paymentDebitAccount(payment.paymentMode, payment.account);
-
-  // Belt and braces for a job whose ref was lost: same bill, same account and
-  // same amount is already-posted as far as this payment is concerned.
-  const posted = await factory.$queryRaw<{ id: number }[]>`
-    SELECT id FROM tbl_masteraccountstable
-    WHERE details = ${details} AND debit_account = ${debitAccount}
-      AND amount = ${Number(payment.amount)} AND source_module = ${SOURCE_MODULE_APP}
-    LIMIT 1
-  `;
-  if (posted.length) return String(posted[0].id);
-
+  // Otherwise its own RECEIPT row.
+  const isCash = payment.paymentMode === "CASH";
+  const amount = money(Number(payment.amount));
   const location = await paymentLocation(payment);
-  const [entry] = await factory.$queryRaw<{ id: number }[]>`
-    INSERT INTO tbl_masteraccountstable (id, transaction_date, debit_account, credit_account, details, amount, location_id, source_module)
-    VALUES (nextval('tbl_masteraccountstable_id_seq'), ${factoryDate(payment.paymentDate)}::date, ${debitAccount}, ${payment.party.name}, ${details}, ${Number(payment.amount)}, ${location}, ${SOURCE_MODULE_APP})
-    RETURNING id
+  await factoryDb().$executeRaw`
+    INSERT INTO tbl_pos_staging_header
+      (pos_order_id, location_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt, online_account, utr_no, ledger_folio, remarks, source_module)
+    VALUES (${payment.id}, ${location}, ${payment.party.name.slice(0, 150)},
+            ${payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? null}, ${factoryDate(payment.paymentDate)}::date, 'RECEIPT',
+            0, ${isCash ? amount : 0}, ${isCash ? 0 : amount}, ${isCash ? null : onlineLedgerAccount(payment.paymentMode, payment.account)},
+            ${isCash ? null : utrList([payment.referenceNumber])}, NULL, ${payment.notes ?? null}, ${SOURCE_MODULE_APP})
+    ON CONFLICT (pos_order_id) DO NOTHING
   `;
-  await writeUtr(entry.id, payment.referenceNumber, payment.invoice?.invoiceNumber ?? null).catch((error) => {
-    console.error("[factory-sync] utr_no write failed:", error);
-  });
-  return String(entry.id);
+  return payment.id;
 }
 
 /**
- * tbl_masteraccountstable.location_id for a payment: who took the money. The
- * collector's login when it was recorded; for older payments, the cart that
- * delivered the bill or whoever booked it; otherwise 'Factory'.
+ * location_id of a receipt: who took the money, as the factory names them
+ * (CoWFiroz, Niket Deshmukh, or 'Factory' for the office). For payments saved
+ * before the app recorded the collector, the cart that delivered the bill or
+ * whoever booked it.
  */
 async function paymentLocation(payment: {
   collectedByUsername: string | null;
