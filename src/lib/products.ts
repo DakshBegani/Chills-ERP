@@ -63,10 +63,11 @@ const categoryDefinitions: Array<Omit<ProductCategoryTile, "count"> & { match: (
   { id: "KULFI", label: "Kulfi", tone: "silver", match: (product) => product.invoicePrintName.toLowerCase().includes("kulfi") },
   { id: "LA_PREMIO", label: "La Premio", tone: "ink", match: (product) => product.invoicePrintName.toLowerCase().includes("la premio") },
   { id: "MIDI_CONES", label: "Midi Cones", tone: "ink", match: (product) => product.invoicePrintName.toLowerCase().includes("midi cone") },
-  { id: "NOVELTIES", label: "Novelties", tone: "blue", match: (product) => /sandwich|pastry|rippling|choco fiesta/.test(product.invoicePrintName.toLowerCase()) },
+  { id: "NOVELTIES", label: "Novelties", tone: "blue", match: (product) => /sandwich|pastry|choco fiesta/.test(product.invoicePrintName.toLowerCase()) },
   { id: "PARTY_PACKS", label: "Party Packs 1 ltrs", tone: "rose", match: (product) => product.invoicePrintName.toLowerCase().includes("party pack") },
   { id: "SCHEME_PACKS", label: "Scheme Packs 1+1", tone: "orange", match: (product) => product.invoicePrintName.toLowerCase().includes("scheme") },
-  { id: "SUNDAES", label: "Sundaes", tone: "green", match: (product) => product.invoicePrintName.toLowerCase().includes("sundae") },
+  // Rippling is the ripple sundae (factory productcat "Sundaes").
+  { id: "SUNDAES", label: "Sundaes", tone: "green", match: (product) => /sundae|rippling/.test(product.invoicePrintName.toLowerCase()) },
   { id: "WUNDER_BARS", label: "Wunder Bars", tone: "silver", match: (product) => product.invoicePrintName.toLowerCase().includes("wunderbar") }
 ];
 

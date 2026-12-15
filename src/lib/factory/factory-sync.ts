@@ -368,6 +368,13 @@ async function syncOrder(orderId: string, existingRef: string | null) {
 const STAGING_PENDING = "Pending";
 /** The check constraint is case-sensitive: 'Pending' | 'Posted' | 'Cancelled'. */
 const STAGING_POSTED = "Posted";
+/*
+ * tbl_pos_staging_header.entry_via (added 15 Dec 2026 at the factory's
+ * request): how the row came in. 'Order' = a bill, or money taken against a
+ * bill; 'Receipt' = money collected from the app's Receipt screen.
+ */
+const ENTRY_VIA_ORDER = "Order";
+const ENTRY_VIA_RECEIPT = "Receipt";
 
 /*
  * online_account must be a tbl_ledgermaster account_name (fn_post_pos_van
@@ -466,8 +473,8 @@ async function stageInvoice(invoiceId: string): Promise<string> {
     } else {
       await ftx.$executeRaw`
         INSERT INTO tbl_pos_staging_header
-          (pos_order_id, location_id, party_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt, online_account, utr_no, source_module)
-        VALUES (${posId}, ${header.location}, ${invoice.party.factoryPartyId}, ${header.partyName}, ${header.billNo}, ${header.billDate}::date, 'BILL',
+          (pos_order_id, location_id, party_id, party_name, bill_no, bill_date, entry_type, entry_via, bill_amt, cash_amt, online_amt, online_account, utr_no, source_module)
+        VALUES (${posId}, ${header.location}, ${invoice.party.factoryPartyId}, ${header.partyName}, ${header.billNo}, ${header.billDate}::date, 'BILL', ${ENTRY_VIA_ORDER},
                 ${header.billAmt}, ${header.cashAmt}, ${header.onlineAmt}, ${onlineAccount}, ${header.utr}, ${SOURCE_MODULE_APP})
       `;
     }
@@ -548,10 +555,11 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
   const location = await paymentLocation(payment);
   await factoryDb().$executeRaw`
     INSERT INTO tbl_pos_staging_header
-      (pos_order_id, location_id, party_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt,
+      (pos_order_id, location_id, party_id, party_name, bill_no, bill_date, entry_type, entry_via, bill_amt, cash_amt, online_amt,
        online_account, utr_no, ledger_folio, remarks, source_module, post_status)
     VALUES (${posId}, ${location}, ${payment.party.factoryPartyId}, ${payment.party.name.trim().slice(0, 150)},
-            ${payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? null}, ${factoryDate(payment.paymentDate)}::date, 'RECEIPT', 0,
+            ${payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? null}, ${factoryDate(payment.paymentDate)}::date, 'RECEIPT',
+            ${payment.receiptNumber ? ENTRY_VIA_RECEIPT : ENTRY_VIA_ORDER}, 0,
             ${money(cash.reduce((total, t) => total + Number(t.amount), 0))}, ${money(online.reduce((total, t) => total + Number(t.amount), 0))},
             ${onlineAccount}, ${utrList(online.map((t) => t.referenceNumber))}, NULL, ${payment.notes ?? null}, ${SOURCE_MODULE_APP}, ${STAGING_POSTED})
     ON CONFLICT (pos_order_id) DO NOTHING
