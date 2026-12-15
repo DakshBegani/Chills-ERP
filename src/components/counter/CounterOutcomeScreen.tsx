@@ -109,7 +109,7 @@ export function CounterOutcomeScreen() {
     }
   }
 
-  async function saveOldPayment() {
+  async function saveOldPayment(allowRepeat = false) {
     const cashAmount = Math.max(0, Number(payCash) || 0);
     const upiAmount = Math.max(0, Number(payUpi) || 0);
     const amount = Math.round((cashAmount + upiAmount) * 100) / 100;
@@ -128,9 +128,18 @@ export function CounterOutcomeScreen() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ partyNumber, tenders, paymentId })
+        body: JSON.stringify({ partyNumber, tenders, paymentId, allowRepeat })
       });
       const payload = (await response.json().catch(() => ({}))) as { data?: { message?: string; receiptNumber?: string }; message?: string };
+      // Same amount collected from this counter minutes ago: ask before taking it twice.
+      if (response.status === 428) {
+        const text = payload.data?.message ?? payload.message ?? "This amount was already collected from this counter.";
+        if (window.confirm(`${text}\n\nCollect it again as a new receipt?`)) {
+          setBusy(false);
+          await saveOldPayment(true);
+        }
+        return;
+      }
       if (!response.ok) throw new Error(payload.data?.message ?? payload.message ?? "Could not record the payment.");
       const receiptNumber = payload.data?.receiptNumber;
       confirm(

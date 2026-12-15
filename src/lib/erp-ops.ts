@@ -354,6 +354,11 @@ const paymentModeMap: Record<PaymentMode, PrismaPaymentMode> = {
  * so it reduces what partyOutstanding() reports without pretending to settle
  * any particular bill.
  */
+/** A collection repeating one made this recently needs the collector to confirm it. */
+const REPEAT_WINDOW_MS = 15 * 60 * 1000;
+/** HTTP status for "looks like a repeat, confirm": the phone asks, then resends with allowRepeat. */
+export const REPEAT_STATUS = 428;
+
 export type CounterTender = { mode: PaymentMode; amount: number; account?: string; referenceNumber?: string };
 
 export async function recordPartyPayment(input: {
@@ -365,6 +370,8 @@ export async function recordPartyPayment(input: {
   paymentId?: string;
   /** Staff login taking the money. */
   collectedByUsername?: string;
+  /** Skip the "already collected" check: the collector confirmed a second collection. */
+  allowRepeat?: boolean;
 }) {
   const userId = await getDefaultUserId();
   const tenders = input.tenders
@@ -385,6 +392,27 @@ export async function recordPartyPayment(input: {
           receiptNumber: existing.receiptNumber ?? "",
           amount: roundMoney(siblings.reduce((total, row) => total + Number(row.amount), 0))
         };
+      }
+    }
+
+    // The same amount from the same counter a few minutes ago is almost always
+    // the form opened again and saved twice (RCP-2026-0006/0007, 14 Dec).
+    // Ask first; the collector can still confirm a genuine second payment.
+    if (!input.allowRepeat) {
+      const total = roundMoney(tenders.reduce((sum, tender) => sum + tender.amount, 0));
+      const recent = await tx.payment.findMany({
+        where: { partyId: party.id, invoiceId: null, receiptNumber: { not: null }, createdAt: { gte: new Date(Date.now() - REPEAT_WINDOW_MS) } },
+        select: { receiptNumber: true, amount: true, createdAt: true }
+      });
+      const byReceipt = new Map<string, { amount: number; at: Date }>();
+      for (const row of recent) {
+        const entry = byReceipt.get(row.receiptNumber!) ?? { amount: 0, at: row.createdAt };
+        byReceipt.set(row.receiptNumber!, { amount: roundMoney(entry.amount + Number(row.amount)), at: entry.at });
+      }
+      const repeat = [...byReceipt.entries()].find(([, entry]) => entry.amount === total);
+      if (repeat) {
+        const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(repeat[1].at);
+        throw new BusinessRuleError(`₹${total.toLocaleString("en-IN")} was already collected from this counter at ${time} (${repeat[0]}).`, REPEAT_STATUS);
       }
     }
 

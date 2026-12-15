@@ -138,8 +138,13 @@ export async function syncDsrDay(appId: string, ensureProspect: (prospectId: str
   }
   const beatCode = [...beatCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
+  // Everything a counter paid today (every receipt, added up) sits on its
+  // first visit row only, so two visits to one counter do not count it twice.
+  const paymentShown = new Set<string>();
   const rows: VisitRow[] = visits.map((visit) => {
     const party = partyByNumber.get(visit.partyNumber);
+    const showPayment = party != null && !paymentShown.has(party.id);
+    if (party) paymentShown.add(party.id);
     const reason = visit.noOrderReason ? noOrderReasonLabels[visit.noOrderReason] : null;
     return {
       visitTime: istTimestamp(visit.visitedAt),
@@ -150,7 +155,7 @@ export async function syncDsrDay(appId: string, ensureProspect: (prospectId: str
       orderRef: clip(visit.invoiceNumber ?? visit.orderNumber, 50),
       prospectId: null,
       orderAmount: visit.orderAmount == null ? 0 : Number(visit.orderAmount),
-      paymentAmount: party ? paidByParty.get(party.id) ?? 0 : 0
+      paymentAmount: party && showPayment ? paidByParty.get(party.id) ?? 0 : 0
     };
   });
   for (const prospect of prospects) {

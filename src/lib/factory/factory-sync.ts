@@ -348,16 +348,19 @@ async function syncOrder(orderId: string, existingRef: string | null) {
  *
  *   one bill    → header entry_type 'BILL' (pos_order_id = invoice id) with the
  *                 items, plus the cash and online money taken with it
- *   other money → header entry_type 'RECEIPT' (pos_order_id = payment id):
- *                 old-balance collections, payments after the bill was posted,
- *                 or a second online account on the same bill (a header holds
- *                 only one online_account)
+ *   other money → header entry_type 'RECEIPT', post_status 'Posted':
+ *                 old-balance collections (pos_order_id = bill_no = receipt
+ *                 number, all its tenders on one row), payments after the bill
+ *                 was posted, or a second online account on the same bill
+ *                 (pos_order_id = payment id, bill_no = the bill)
  *
  * A row is ours to rewrite only while post_status = 'Pending'. Each PAYMENT
  * job's factoryRef records which staging row carries it: the bill's id when
  * it was folded into the bill, its own id when it became a receipt.
  */
 const STAGING_PENDING = "Pending";
+/** The check constraint is case-sensitive: 'Pending' | 'Posted' | 'Cancelled'. */
+const STAGING_POSTED = "Posted";
 
 /*
  * online_account must be a tbl_ledgermaster account_name (fn_post_pos_van
@@ -520,20 +523,33 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
     if (job?.factoryRef) return job.factoryRef;
   }
 
-  // Otherwise its own RECEIPT row.
-  const isCash = payment.paymentMode === "CASH";
-  const amount = money(Number(payment.amount));
+  // Otherwise a RECEIPT row. One row per receipt number (a counter paying part
+  // cash, part UPI is one receipt with both amounts), else one per payment.
+  // Receipts are filed as already 'Posted' (factory instruction, 14 Dec 2026):
+  // get_cash_collection_slip reads them, fn_post_pos_van leaves them alone.
+  const posId = payment.receiptNumber && !payment.invoice ? payment.receiptNumber : payment.id;
+  const tenders: StagedPayment[] = payment.receiptNumber && !payment.invoice
+    ? await prisma.payment.findMany({
+        where: { receiptNumber: payment.receiptNumber },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, paymentMode: true, account: true, amount: true, referenceNumber: true }
+      })
+    : [payment];
+  const cash = tenders.filter((tender) => tender.paymentMode === "CASH");
+  const online = tenders.filter((tender) => tender.paymentMode !== "CASH");
+  const onlineAccount = online.length ? onlineLedgerAccount(online[0].paymentMode, online[0].account) : null;
   const location = await paymentLocation(payment);
   await factoryDb().$executeRaw`
     INSERT INTO tbl_pos_staging_header
-      (pos_order_id, location_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt, online_account, utr_no, ledger_folio, remarks, source_module)
-    VALUES (${payment.id}, ${location}, ${payment.party.name.slice(0, 150)},
-            ${payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? null}, ${factoryDate(payment.paymentDate)}::date, 'RECEIPT',
-            0, ${isCash ? amount : 0}, ${isCash ? 0 : amount}, ${isCash ? null : onlineLedgerAccount(payment.paymentMode, payment.account)},
-            ${isCash ? null : utrList([payment.referenceNumber])}, NULL, ${payment.notes ?? null}, ${SOURCE_MODULE_APP})
+      (pos_order_id, location_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt,
+       online_account, utr_no, ledger_folio, remarks, source_module, post_status)
+    VALUES (${posId}, ${location}, ${payment.party.name.trim().slice(0, 150)},
+            ${payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? null}, ${factoryDate(payment.paymentDate)}::date, 'RECEIPT', 0,
+            ${money(cash.reduce((total, t) => total + Number(t.amount), 0))}, ${money(online.reduce((total, t) => total + Number(t.amount), 0))},
+            ${onlineAccount}, ${utrList(online.map((t) => t.referenceNumber))}, NULL, ${payment.notes ?? null}, ${SOURCE_MODULE_APP}, ${STAGING_POSTED})
     ON CONFLICT (pos_order_id) DO NOTHING
   `;
-  return payment.id;
+  return posId;
 }
 
 /**

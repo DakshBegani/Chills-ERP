@@ -3,6 +3,8 @@ import { jsonData, jsonError } from "@/lib/api-response";
 import { requirePermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
 import { recordPartyPayment, recordPayment } from "@/lib/erp-ops";
+import { localDateKey } from "@/lib/daily-reports";
+import { flushFactorySync, queueDsrSync } from "@/lib/factory/factory-sync";
 import { PaymentMode } from "@/lib/local-erp";
 
 type PaymentBody = {
@@ -17,6 +19,8 @@ type PaymentBody = {
   referenceNumber?: string;
   account?: string;
   notes?: string;
+  /** The collector confirmed a second, identical collection is intended. */
+  allowRepeat?: boolean;
   /** Client-generated id so a retried request does not record the payment twice. */
   paymentId?: string;
 };
@@ -85,11 +89,36 @@ export async function POST(request: NextRequest) {
       const tenders = body.tenders?.length
         ? body.tenders
         : [{ mode: body.mode, amount: body.amount, account: body.account, referenceNumber: body.referenceNumber }];
-      return jsonData(await recordPartyPayment({ partyNumber: body.partyNumber, tenders, notes: body.notes, paymentId: body.paymentId, collectedByUsername: user.username }));
+      const result = await recordPartyPayment({
+        partyNumber: body.partyNumber,
+        tenders,
+        notes: body.notes,
+        paymentId: body.paymentId,
+        collectedByUsername: user.username,
+        allowRepeat: body.allowRepeat === true
+      });
+      await resendDsr(user.username);
+      return jsonData(result);
     }
     const user = await requirePermission(request, "invoices:create");
-    return jsonData(await recordPayment({ ...body, invoiceId: body.invoiceId, collectedByUsername: user.username }));
+    const result = await recordPayment({ ...body, invoiceId: body.invoiceId, collectedByUsername: user.username });
+    await resendDsr(user.username);
+    return jsonData(result);
   } catch (error) {
     return jsonError(error);
+  }
+}
+
+/**
+ * The day's DSR carries what each visited counter paid, so a payment taken
+ * after the visit was saved must re-send it (or tbl_dsr_visits.payment_amt
+ * misses it). Never fails the payment itself.
+ */
+async function resendDsr(username: string) {
+  try {
+    await queueDsrSync(prisma, localDateKey(), username);
+    void flushFactorySync().catch(() => undefined);
+  } catch (error) {
+    console.error("[payments] DSR re-send failed:", error);
   }
 }
