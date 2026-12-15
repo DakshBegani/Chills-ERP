@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { factoryDb, factorySyncEnabled } from "@/lib/factory/factory-client";
 import { dsrJobId, syncDsrDay } from "@/lib/factory/dsr";
 import { pullOpeningStock } from "@/lib/factory/opening-stock";
+import { importFactoryParties } from "@/lib/factory/party-import";
 import { defaultVehicles } from "@/lib/operations";
 import { erpProducts } from "@/lib/products";
 import { invalidateCache } from "@/lib/server-cache";
@@ -147,6 +148,12 @@ export function flushFactorySync() {
         return false;
       });
       if (openingChanged) invalidateCache("erp:stock", "erp:bootstrap");
+      // New counters added at the factory (see party-import.ts).
+      const partiesAdded = await importFactoryParties().catch((error) => {
+        console.error("[factory-sync] party import failed:", error);
+        return 0;
+      });
+      if (partiesAdded) invalidateCache("erp:parties", "erp:master-data", "erp:bootstrap");
     } while (rerunRequested);
   })().finally(() => {
     flushPromise = null;
@@ -450,7 +457,7 @@ async function stageInvoice(invoiceId: string): Promise<string> {
     if (existing) {
       await ftx.$executeRaw`
         UPDATE tbl_pos_staging_header
-        SET location_id = ${header.location}, party_name = ${header.partyName}, bill_no = ${header.billNo},
+        SET location_id = ${header.location}, party_id = ${invoice.party.factoryPartyId}, party_name = ${header.partyName}, bill_no = ${header.billNo},
             bill_date = ${header.billDate}::date, bill_amt = ${header.billAmt}, cash_amt = ${header.cashAmt},
             online_amt = ${header.onlineAmt}, online_account = ${onlineAccount}, utr_no = ${header.utr}
         WHERE pos_order_id = ${posId}
@@ -459,8 +466,8 @@ async function stageInvoice(invoiceId: string): Promise<string> {
     } else {
       await ftx.$executeRaw`
         INSERT INTO tbl_pos_staging_header
-          (pos_order_id, location_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt, online_account, utr_no, source_module)
-        VALUES (${posId}, ${header.location}, ${header.partyName}, ${header.billNo}, ${header.billDate}::date, 'BILL',
+          (pos_order_id, location_id, party_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt, online_account, utr_no, source_module)
+        VALUES (${posId}, ${header.location}, ${invoice.party.factoryPartyId}, ${header.partyName}, ${header.billNo}, ${header.billDate}::date, 'BILL',
                 ${header.billAmt}, ${header.cashAmt}, ${header.onlineAmt}, ${onlineAccount}, ${header.utr}, ${SOURCE_MODULE_APP})
       `;
     }
@@ -541,9 +548,9 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
   const location = await paymentLocation(payment);
   await factoryDb().$executeRaw`
     INSERT INTO tbl_pos_staging_header
-      (pos_order_id, location_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt,
+      (pos_order_id, location_id, party_id, party_name, bill_no, bill_date, entry_type, bill_amt, cash_amt, online_amt,
        online_account, utr_no, ledger_folio, remarks, source_module, post_status)
-    VALUES (${posId}, ${location}, ${payment.party.name.trim().slice(0, 150)},
+    VALUES (${posId}, ${location}, ${payment.party.factoryPartyId}, ${payment.party.name.trim().slice(0, 150)},
             ${payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? null}, ${factoryDate(payment.paymentDate)}::date, 'RECEIPT', 0,
             ${money(cash.reduce((total, t) => total + Number(t.amount), 0))}, ${money(online.reduce((total, t) => total + Number(t.amount), 0))},
             ${onlineAccount}, ${utrList(online.map((t) => t.referenceNumber))}, NULL, ${payment.notes ?? null}, ${SOURCE_MODULE_APP}, ${STAGING_POSTED})

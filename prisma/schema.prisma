@@ -147,6 +147,8 @@ model User {
 model Party {
   id              String             @id @default(cuid())
   partyNumber     String             @unique
+  /// tbl_partymaster.party_id in the factory (CUST-2184). Set by the party import.
+  factoryPartyId  String?            @unique
   name            String
   contactPerson   String?
   phone           String
