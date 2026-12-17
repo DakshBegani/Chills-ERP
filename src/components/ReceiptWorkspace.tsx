@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
-import { ArrowLeft, Printer } from "lucide-react";
+import { ArrowLeft, MessageCircle, Printer } from "lucide-react";
 import { company } from "@/lib/content";
 import { useLabels } from "@/lib/use-labels";
 
@@ -12,6 +12,7 @@ type Receipt = {
   date: string;
   partyName: string;
   partyNumber: string;
+  phone: string;
   amount: number;
   tenders: { mode: string; amount: number; account: string | null; reference: string | null }[];
   collectedBy: string;
@@ -60,6 +61,34 @@ export function ReceiptWorkspace({ receiptNumber }: { receiptNumber: string }) {
     }
   }
 
+  /** Opens WhatsApp with the receipt for the shop's number (the shopkeeper's copy, no printer needed). */
+  function sendOnWhatsApp() {
+    if (!receipt) return;
+    const date = new Date(receipt.date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    const tenderLines = receipt.tenders.map((tender) => {
+      const mode = tender.mode === "CASH" ? "Cash" : tender.mode === "UPI" ? "UPI" : tender.mode;
+      return `${mode}${tender.reference ? ` (UTR ${tender.reference})` : ""}: ${money(tender.amount)}`;
+    });
+    const lines = [
+      `*${company.name}*`,
+      `Payment received – thank you!`,
+      ``,
+      `Receipt: ${receipt.receiptNumber}`,
+      `Date: ${date}`,
+      `Counter: ${receipt.partyName}`,
+      ...tenderLines,
+      `*Total received: ${money(receipt.amount)}*`,
+      receipt.balanceAfter >= 0 ? `Balance due: ${money(receipt.balanceAfter)}` : `Paid in advance: ${money(Math.abs(receipt.balanceAfter))}`,
+      ...(receipt.collectedBy ? [`Collected by: ${receipt.collectedBy}`] : [])
+    ];
+    const phone = receipt.phone.replace(/\D/g, "");
+    const target = phone.length === 10 ? `91${phone}` : phone;
+    const url = `https://wa.me/${target}?text=${encodeURIComponent(lines.join("\n"))}`;
+    // Inside the app, navigating to an outside link hands it to WhatsApp; in a browser use a new tab.
+    if ((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) window.location.href = url;
+    else window.open(url, "_blank", "noopener");
+  }
+
   if (message) return <div className="panel empty-state">{message}</div>;
   if (!receipt) return <div className="panel empty-state">{labels.loading}</div>;
 
@@ -68,6 +97,9 @@ export function ReceiptWorkspace({ receiptNumber }: { receiptNumber: string }) {
       <div className="invoice-actions no-print">
         <button type="button" className="button primary" onClick={() => void print()}>
           <Printer size={17} aria-hidden="true" /> {labels.printReceipt}
+        </button>
+        <button type="button" className="button secondary whatsapp-text-button" onClick={sendOnWhatsApp}>
+          <MessageCircle size={17} aria-hidden="true" /> {labels.sendOnWhatsApp}
         </button>
         <button type="button" className="button secondary" onClick={() => router.replace("/counter" as Route)}>
           <ArrowLeft size={16} aria-hidden="true" /> {labels.back}

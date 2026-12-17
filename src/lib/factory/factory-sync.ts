@@ -355,7 +355,7 @@ async function syncOrder(orderId: string, existingRef: string | null) {
  *
  *   one bill    → header entry_type 'BILL' (pos_order_id = invoice id) with the
  *                 items, plus the cash and online money taken with it
- *   other money → header entry_type 'RECEIPT', post_status 'Posted':
+ *   other money → header entry_type 'RECEIPT', post_status 'Pending':
  *                 old-balance collections (pos_order_id = bill_no = receipt
  *                 number, all its tenders on one row), payments after the bill
  *                 was posted, or a second online account on the same bill
@@ -366,8 +366,7 @@ async function syncOrder(orderId: string, existingRef: string | null) {
  * it was folded into the bill, its own id when it became a receipt.
  */
 const STAGING_PENDING = "Pending";
-/** The check constraint is case-sensitive: 'Pending' | 'Posted' | 'Cancelled'. */
-const STAGING_POSTED = "Posted";
+/* The check constraint is case-sensitive: 'Pending' | 'Posted' | 'Cancelled'. */
 /*
  * tbl_pos_staging_header.entry_via (added 15 Dec 2026 at the factory's
  * request): how the row came in. 'Order' = a bill, or money taken against a
@@ -383,7 +382,8 @@ const ENTRY_VIA_RECEIPT = "Receipt";
 const LEDGER_BANK_ACCOUNT = "CBI-Current";
 const LEDGER_ACCOUNT_BY_UPI: Record<string, string> = {
   Vaishali: "Vaishali Begani CBI Account",
-  Mahavir: "Mahavir Chand Jain - HUF",
+  // Not "Mahavir Chand Jain - HUF" (factory correction, 17 Dec 2026).
+  Mahavir: "Mahavir Chand Jain SBI Account",
   CBI: "CBI-Current"
 };
 
@@ -539,8 +539,8 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
 
   // Otherwise a RECEIPT row. One row per receipt number (a counter paying part
   // cash, part UPI is one receipt with both amounts), else one per payment.
-  // Receipts are filed as already 'Posted' (factory instruction, 14 Dec 2026):
-  // get_cash_collection_slip reads them, fn_post_pos_van leaves them alone.
+  // Receipts are filed 'Pending' like bills (factory correction, 17 Dec 2026),
+  // so the office screens them and fn_post_pos_van posts the money.
   const posId = payment.receiptNumber && !payment.invoice ? payment.receiptNumber : payment.id;
   const tenders: StagedPayment[] = payment.receiptNumber && !payment.invoice
     ? await prisma.payment.findMany({
@@ -561,7 +561,7 @@ async function syncPayment(paymentId: string, existingRef: string | null) {
             ${payment.invoice?.invoiceNumber ?? payment.receiptNumber ?? null}, ${factoryDate(payment.paymentDate)}::date, 'RECEIPT',
             ${payment.receiptNumber ? ENTRY_VIA_RECEIPT : ENTRY_VIA_ORDER}, 0,
             ${money(cash.reduce((total, t) => total + Number(t.amount), 0))}, ${money(online.reduce((total, t) => total + Number(t.amount), 0))},
-            ${onlineAccount}, ${utrList(online.map((t) => t.referenceNumber))}, NULL, ${payment.notes ?? null}, ${SOURCE_MODULE_APP}, ${STAGING_POSTED})
+            ${onlineAccount}, ${utrList(online.map((t) => t.referenceNumber))}, NULL, ${payment.notes ?? null}, ${SOURCE_MODULE_APP}, ${STAGING_PENDING})
     ON CONFLICT (pos_order_id) DO NOTHING
   `;
   return posId;
